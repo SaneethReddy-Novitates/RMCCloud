@@ -17,18 +17,32 @@ export async function POST(req: NextRequest) {
 
   const user = await prisma.user.findFirst({
     where: { mobile, isActive: true },
+    include: { company: { select: { code: true } } },
   });
   if (!user) {
     return jsonError("No active user found for this mobile number.", 404);
   }
 
-  const isDemoBypass = process.env.NEXT_PUBLIC_DEMO_MODE === "true" && otp === "123456";
+  const DEMO_COMPANY_CODES = new Set(["DECCAN", "APEX"]);
+  const isDemoBypass =
+    process.env.NEXT_PUBLIC_DEMO_MODE === "true" &&
+    DEMO_COMPANY_CODES.has(user.company.code) &&
+    otp === "123456";
   if (!isDemoBypass) {
     const latest = await prisma.otpCode.findFirst({
       where: { mobile, used: false, expiresAt: { gt: new Date() } },
       orderBy: { createdAt: "desc" },
     });
-    if (!latest || !(await bcrypt.compare(otp, latest.codeHash))) {
+    if (!latest || latest.attempts >= 5) {
+      return jsonError("Invalid or expired OTP.", 401);
+    }
+    const matches = await bcrypt.compare(otp, latest.codeHash);
+    if (!matches) {
+      const nextAttempts = latest.attempts + 1;
+      await prisma.otpCode.update({
+        where: { id: latest.id },
+        data: { attempts: nextAttempts, ...(nextAttempts >= 5 ? { used: true } : {}) },
+      });
       return jsonError("Invalid or expired OTP.", 401);
     }
     await prisma.otpCode.update({ where: { id: latest.id }, data: { used: true } });

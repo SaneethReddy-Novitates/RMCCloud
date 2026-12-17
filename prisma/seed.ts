@@ -18,7 +18,9 @@ function makePourStart(hoursFromNow: number): Date {
 
 export async function seedDatabase(reset = false) {
   if (reset) {
-    await prisma.company.deleteMany({});
+    await prisma.company.deleteMany({
+      where: { code: { in: ["DECCAN", "APEX"] } },
+    });
   }
 
   const existing = await prisma.company.findUnique({ where: { code: "DECCAN" } });

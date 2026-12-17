@@ -10,9 +10,13 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const userId = String(body?.userId ?? "");
   const user = await prisma.user.findFirst({
-    where: { id: userId, isActive: true },
+    where: {
+      id: userId,
+      isActive: true,
+      company: { code: { in: ["DECCAN", "APEX"] } },
+    },
   });
-  if (!user) return jsonError("User not found", 404);
+  if (!user) return jsonError("Demo user not found", 404);
 
   await setSessionCookie(user.id, user.companyId);
   await writeAudit({
