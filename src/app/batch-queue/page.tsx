@@ -27,6 +27,7 @@ export default function BatchQueuePage() {
   const [confirmLoad, setConfirmLoad] = useState<any>(null);
   const [selectedTruck, setSelectedTruck] = useState("");
   const [batchedQty, setBatchedQty] = useState(7);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const prevDueCountRef = useRef(0);
 
@@ -56,6 +57,7 @@ export default function BatchQueuePage() {
   async function confirmBatch() {
     if (!confirmLoad) return;
     setMsg(null);
+    setModalError(null);
     const res = await fetch(`/api/loads/${confirmLoad.id}/batch`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -66,7 +68,7 @@ export default function BatchQueuePage() {
     });
     const j = await res.json();
     if (!res.ok) {
-      setMsg(`Blocked: ${j.error}`);
+      setModalError(`Blocked: ${j.error}`);
       return;
     }
     playBeep(660, 150);
@@ -148,6 +150,7 @@ export default function BatchQueuePage() {
               <button
                 disabled={item.waitingForSite}
                 onClick={() => {
+                  setModalError(null);
                   setConfirmLoad(item);
                   setSelectedTruck(item.truckVehicleId ?? vehicles[0]?.id ?? "");
                   setBatchedQty(item.plannedQtyM3);
@@ -172,6 +175,11 @@ export default function BatchQueuePage() {
             <h3 className="text-lg font-extrabold text-slate-900">
               Confirm Batch — {confirmLoad.loadNo}
             </h3>
+            {modalError && (
+              <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs font-semibold">
+                {modalError}
+              </div>
+            )}
             <p className="text-xs text-slate-500">
               Confirming starts the shelf-life clock, deducts mix-design stock, and notifies driver, field officer &amp; customer.
             </p>
@@ -200,7 +208,7 @@ export default function BatchQueuePage() {
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <button onClick={() => setConfirmLoad(null)} className="px-4 py-2 text-sm text-slate-600">
+              <button onClick={() => { setConfirmLoad(null); setModalError(null); }} className="px-4 py-2 text-sm text-slate-600">
                 Cancel
               </button>
               <button
