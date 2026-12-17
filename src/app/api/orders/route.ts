@@ -94,6 +94,14 @@ export async function POST(req: NextRequest) {
   if (!plantId || !customerId || !siteId || !gradeId || !orderedQtyM3 || !pourDate || !pourStartAt || !pourRateM3PerHr || !fieldOfficerId) {
     return jsonError("All mandatory order fields are required (FR-SCH-01).");
   }
+  if (
+    !Number.isFinite(Number(orderedQtyM3)) ||
+    Number(orderedQtyM3) <= 0 ||
+    !Number.isFinite(Number(pourRateM3PerHr)) ||
+    Number(pourRateM3PerHr) <= 0
+  ) {
+    return jsonError("Ordered quantity and pour rate must be greater than 0.", 400);
+  }
 
   if (!canAccessPlant(user, String(plantId))) {
     return jsonError("Forbidden for this plant", 403);
