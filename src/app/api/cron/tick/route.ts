@@ -6,7 +6,7 @@ import { reconcileCompanyState } from "@/lib/domain/reconciler";
 export async function GET(req: NextRequest) {
   const secret = process.env.CRON_SECRET;
   const authHeader = req.headers.get("authorization");
-  if (secret && authHeader && authHeader !== `Bearer ${secret}`) {
+  if (secret && authHeader !== `Bearer ${secret}`) {
     return jsonError("Unauthorized", 401);
   }
 
