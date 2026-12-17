@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
 
   const user = await prisma.user.findFirst({
     where: { mobile, isActive: true },
-    include: { company: { select: { name: true } } },
+    include: { company: { select: { name: true, code: true } } },
   });
 
   if (!user) {
@@ -22,15 +22,23 @@ export async function POST(req: NextRequest) {
   const code = String(Math.floor(100000 + Math.random() * 900000));
   const codeHash = await bcrypt.hash(code, 6);
 
-  await prisma.otpCode.create({
-    data: {
-      mobile,
-      codeHash,
-      expiresAt: new Date(Date.now() + 5 * 60 * 1000),
-    },
-  });
+  await prisma.$transaction([
+    prisma.otpCode.updateMany({
+      where: { mobile, used: false },
+      data: { used: true },
+    }),
+    prisma.otpCode.create({
+      data: {
+        mobile,
+        codeHash,
+        expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+      },
+    }),
+  ]);
 
-  const isDemo = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
+  const DEMO_COMPANY_CODES = new Set(["DECCAN", "APEX"]);
+  const isDemo =
+    process.env.NEXT_PUBLIC_DEMO_MODE === "true" && DEMO_COMPANY_CODES.has(user.company.code);
   return jsonOk({
     sent: true,
     companyName: user.company.name,

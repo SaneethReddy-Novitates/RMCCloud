@@ -36,16 +36,29 @@ export async function POST(req: NextRequest) {
     if (!latest || latest.attempts >= 5) {
       return jsonError("Invalid or expired OTP.", 401);
     }
+    // Atomically reserve an attempt slot so concurrent guesses cannot bypass the 5-attempt cap
+    const reserved = await prisma.otpCode.updateMany({
+      where: { id: latest.id, used: false, attempts: { lt: 5 } },
+      data: { attempts: { increment: 1 } },
+    });
+    if (reserved.count !== 1) {
+      return jsonError("Invalid or expired OTP.", 401);
+    }
     const matches = await bcrypt.compare(otp, latest.codeHash);
     if (!matches) {
-      const nextAttempts = latest.attempts + 1;
-      await prisma.otpCode.update({
-        where: { id: latest.id },
-        data: { attempts: nextAttempts, ...(nextAttempts >= 5 ? { used: true } : {}) },
+      await prisma.otpCode.updateMany({
+        where: { id: latest.id, attempts: { gte: 5 } },
+        data: { used: true },
       });
       return jsonError("Invalid or expired OTP.", 401);
     }
-    await prisma.otpCode.update({ where: { id: latest.id }, data: { used: true } });
+    const consumed = await prisma.otpCode.updateMany({
+      where: { id: latest.id, used: false },
+      data: { used: true },
+    });
+    if (consumed.count !== 1) {
+      return jsonError("Invalid or expired OTP.", 401);
+    }
   }
 
   if (language && ["EN", "TE", "HI"].includes(language) && language !== user.language) {
