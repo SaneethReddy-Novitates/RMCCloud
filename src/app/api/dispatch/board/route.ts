@@ -1,0 +1,112 @@
+import { NextRequest } from "next/server";
+import { prisma } from "@/lib/db";
+import { jsonOk, requireSession } from "@/lib/api";
+import { getPlantScopeFilter } from "@/lib/auth/rbac";
+import { reconcileCompanyState } from "@/lib/domain/reconciler";
+import { ACTIVE_CLOCK_LOAD_STATUSES, computeConcreteAge } from "@/lib/domain/lifecycles";
+
+export async function GET(req: NextRequest) {
+  const auth = await requireSession("VIEW_DISPATCH_BOARD");
+  if (!auth.ok) return auth.response;
+  const { user } = auth;
+
+  await reconcileCompanyState(user.companyId);
+
+  const { searchParams } = new URL(req.url);
+  const plantId = searchParams.get("plantId");
+  const plantFilter = getPlantScopeFilter(user);
+
+  const plantWhere = {
+    ...(plantFilter ? { plantId: plantFilter } : {}),
+    ...(plantId ? { plantId } : {}),
+  };
+
+  const [plants, orders, activeLoads, unreadNotifications] = await Promise.all([
+    prisma.plant.findMany({
+      where: {
+        companyId: user.companyId,
+        isActive: true,
+        ...(plantFilter ? { id: plantFilter } : {}),
+      },
+      orderBy: { code: "asc" },
+    }),
+    prisma.order.findMany({
+      where: {
+        companyId: user.companyId,
+        ...plantWhere,
+        status: { not: "CANCELLED" },
+      },
+      include: {
+        plant: { select: { id: true, code: true, name: true, lat: true, lng: true } },
+        customer: { select: { name: true } },
+        site: { select: { id: true, name: true, lat: true, lng: true, geofenceRadiusM: true } },
+        grade: { select: { id: true, code: true, materialCostPerM3: true } },
+        fieldOfficer: { select: { id: true, name: true } },
+        siteTokens: true,
+        loads: {
+          orderBy: { sequenceNo: "asc" },
+          include: {
+            truckVehicle: { select: { id: true, registration: true, capacityM3: true } },
+            driver: { select: { id: true, name: true } },
+          },
+        },
+      },
+      orderBy: [{ pourDate: "desc" }, { pourStartAt: "asc" }],
+    }),
+    prisma.load.findMany({
+      where: {
+        companyId: user.companyId,
+        status: { in: ACTIVE_CLOCK_LOAD_STATUSES },
+        order: plantWhere,
+      },
+      include: {
+        order: {
+          include: {
+            customer: { select: { name: true } },
+            site: { select: { id: true, name: true, lat: true, lng: true } },
+            grade: { select: { id: true, code: true, materialCostPerM3: true } },
+            plant: { select: { id: true, code: true, name: true, lat: true, lng: true } },
+          },
+        },
+        truckVehicle: { select: { id: true, registration: true } },
+        driver: { select: { id: true, name: true } },
+      },
+      orderBy: [{ isAtRisk: "desc" }, { batchTime: "asc" }],
+    }),
+    prisma.notification.count({
+      where: { companyId: user.companyId, recipientUserId: user.id, channel: "IN_APP", readAt: null },
+    }),
+  ]);
+
+  const now = new Date();
+  const enrichedActive = activeLoads.map((l) => {
+    const age = computeConcreteAge({
+      batchTime: l.batchTime,
+      effectiveAmberMin: l.effectiveAmberMin,
+      effectiveRedMin: l.effectiveRedMin,
+      effectiveShelfLifeMin: l.effectiveShelfLifeMin,
+      ageFrozenAt: l.ageFrozenAt,
+      now,
+    });
+    return { ...l, ageMin: age.ageMin, remainingMin: age.remainingMin, ageState: age.ageState };
+  });
+
+  const counts = {
+    GREEN: enrichedActive.filter((l) => l.ageState === "GREEN").length,
+    AMBER: enrichedActive.filter((l) => l.ageState === "AMBER").length,
+    RED: enrichedActive.filter((l) => l.ageState === "RED").length,
+    EXPIRED: enrichedActive.filter((l) => l.ageState === "EXPIRED").length,
+    AT_RISK: enrichedActive.filter((l) => l.isAtRisk).length,
+    ON_HOLD: orders.filter((o) => o.status === "ON_HOLD").length,
+  };
+
+  return jsonOk({
+    serverTime: now.toISOString(),
+    plants,
+    counts,
+    atRiskLoads: enrichedActive.filter((l) => l.isAtRisk || l.ageState === "EXPIRED"),
+    activeLoads: enrichedActive,
+    orders,
+    unreadNotifications,
+  });
+}
