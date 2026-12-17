@@ -51,6 +51,7 @@ export default function DispatchBoardPage() {
   }, [loadBoard]);
 
   async function openDivert(load: any) {
+    setModalError(null);
     setDivertLoad(load);
     setDivertCandidates([]);
     const res = await fetch(`/api/loads/${load.id}/divert`);
@@ -443,6 +444,11 @@ export default function DispatchBoardPage() {
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-4">
             <h3 className="font-bold text-lg text-slate-900">Divert Load {divertLoad.loadNo}</h3>
+            {modalError && (
+              <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs font-semibold">
+                {modalError}
+              </div>
+            )}
             <p className="text-xs text-slate-500">
               Showing up to 5 active today&apos;s orders for {divertLoad.order.grade.code} with Site Ready reachable within remaining shelf life (Rule 10.2).
             </p>
@@ -473,7 +479,7 @@ export default function DispatchBoardPage() {
               ))}
             </div>
             <div className="flex justify-end">
-              <button onClick={() => setDivertLoad(null)} className="px-4 py-1.5 text-sm text-slate-600">
+              <button onClick={() => { setDivertLoad(null); setModalError(null); }} className="px-4 py-1.5 text-sm text-slate-600">
                 Close
               </button>
             </div>
