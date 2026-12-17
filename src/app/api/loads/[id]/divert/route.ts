@@ -173,26 +173,31 @@ export async function POST(
       await tx.order.update({ where: { id: targetOrder.id }, data: { status: "IN_PROGRESS" } });
     }
 
-    // Offset unbatched planned loads on targetOrder so the receiving pour is not overbooked
+    // Offset unbatched planned loads on targetOrder atomically so concurrent batching is never cancelled
     let offsetRemaining = Math.round(qty * 100) / 100;
-    const targetPlanned = [...targetOrder.loads]
-      .filter((l) => l.status === "PLANNED")
-      .sort((a, b) => b.sequenceNo - a.sequenceNo);
+    const targetPlanned = await tx.load.findMany({
+      where: { orderId: targetOrder.id, status: "PLANNED" },
+      orderBy: { sequenceNo: "desc" },
+    });
     for (const pl of targetPlanned) {
       if (offsetRemaining <= 0.01) break;
       if (pl.plannedQtyM3 <= offsetRemaining + 0.01) {
-        await tx.load.update({
-          where: { id: pl.id },
+        const res = await tx.load.updateMany({
+          where: { id: pl.id, status: "PLANNED" },
           data: { status: "CANCELLED" },
         });
-        offsetRemaining = Math.max(0, Math.round((offsetRemaining - pl.plannedQtyM3) * 100) / 100);
+        if (res.count === 1) {
+          offsetRemaining = Math.max(0, Math.round((offsetRemaining - pl.plannedQtyM3) * 100) / 100);
+        }
       } else {
         const reducedQty = Math.round((pl.plannedQtyM3 - offsetRemaining) * 100) / 100;
-        await tx.load.update({
-          where: { id: pl.id },
+        const res = await tx.load.updateMany({
+          where: { id: pl.id, status: "PLANNED" },
           data: { plannedQtyM3: reducedQty },
         });
-        offsetRemaining = 0;
+        if (res.count === 1) {
+          offsetRemaining = 0;
+        }
       }
     }
 
