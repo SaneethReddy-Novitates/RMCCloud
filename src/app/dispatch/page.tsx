@@ -25,6 +25,7 @@ export default function DispatchBoardPage() {
   const [retarderLoad, setRetarderLoad] = useState<any>(null);
   const [retarderMin, setRetarderMin] = useState(30);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   const loadBoard = useCallback(async () => {
     try {
@@ -58,6 +59,7 @@ export default function DispatchBoardPage() {
   }
 
   async function executeDivert(targetOrderId: string) {
+    setModalError(null);
     const res = await fetch(`/api/loads/${divertLoad.id}/divert`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -65,7 +67,7 @@ export default function DispatchBoardPage() {
     });
     const j = await res.json();
     if (!res.ok) {
-      setActionMsg(`Divert failed: ${j.error}`);
+      setModalError(`Divert failed: ${j.error}`);
       return;
     }
     setActionMsg(`Diverted ${divertLoad.loadNo}; replacement load created on original order.`);
@@ -74,6 +76,7 @@ export default function DispatchBoardPage() {
   }
 
   async function executeRetarder() {
+    setModalError(null);
     const res = await fetch(`/api/loads/${retarderLoad.id}/retarder`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -81,7 +84,7 @@ export default function DispatchBoardPage() {
     });
     const j = await res.json();
     if (!res.ok) {
-      setActionMsg(`Retarder failed: ${j.error}`);
+      setModalError(`Retarder failed: ${j.error}`);
       return;
     }
     setActionMsg(`Approved +${retarderMin} min retarder extension on ${retarderLoad.loadNo}.`);
@@ -90,6 +93,7 @@ export default function DispatchBoardPage() {
   }
 
   async function executeReject() {
+    setModalError(null);
     const res = await fetch(`/api/loads/${rejectLoad.id}/reject`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -97,7 +101,7 @@ export default function DispatchBoardPage() {
     });
     const j = await res.json();
     if (!res.ok) {
-      setActionMsg(`Reject failed: ${j.error}`);
+      setModalError(`Reject failed: ${j.error}`);
       return;
     }
     setActionMsg(`Rejected ${rejectLoad.loadNo}; cost recorded & replacement load queued.`);
@@ -482,6 +486,11 @@ export default function DispatchBoardPage() {
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4">
             <h3 className="font-bold text-lg text-slate-900">Approve Retarder — {retarderLoad.loadNo}</h3>
+            {modalError && (
+              <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs font-semibold">
+                {modalError}
+              </div>
+            )}
             <p className="text-xs text-slate-500">
               Only Plant Manager or QC can approve. Default +30 min (max cumulative +60 min).
             </p>
@@ -497,7 +506,7 @@ export default function DispatchBoardPage() {
               />
             </div>
             <div className="flex justify-end gap-2">
-              <button onClick={() => setRetarderLoad(null)} className="px-4 py-1.5 text-sm text-slate-600">
+              <button onClick={() => { setRetarderLoad(null); setModalError(null); }} className="px-4 py-1.5 text-sm text-slate-600">
                 Cancel
               </button>
               <button
@@ -516,6 +525,11 @@ export default function DispatchBoardPage() {
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-5 space-y-3">
             <h3 className="font-bold text-lg text-slate-900">Reject Load {rejectLoad.loadNo}</h3>
+            {modalError && (
+              <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs font-semibold">
+                {modalError}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold mb-1">Reason</label>
@@ -572,7 +586,7 @@ export default function DispatchBoardPage() {
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <button onClick={() => setRejectLoad(null)} className="px-4 py-1.5 text-sm text-slate-600">
+              <button onClick={() => { setRejectLoad(null); setModalError(null); }} className="px-4 py-1.5 text-sm text-slate-600">
                 Cancel
               </button>
               <button
