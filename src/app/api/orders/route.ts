@@ -99,15 +99,28 @@ export async function POST(req: NextRequest) {
     return jsonError("Forbidden for this plant", 403);
   }
 
-  const [company, plant, site, grade] = await Promise.all([
+  const [company, plant, site, grade, officer, pump] = await Promise.all([
     prisma.company.findUnique({ where: { id: user.companyId } }),
     prisma.plant.findFirst({ where: { id: String(plantId), companyId: user.companyId } }),
     prisma.site.findFirst({ where: { id: String(siteId), companyId: user.companyId } }),
     prisma.grade.findFirst({ where: { id: String(gradeId), companyId: user.companyId } }),
+    prisma.user.findFirst({ where: { id: String(fieldOfficerId), companyId: user.companyId, isActive: true } }),
+    pumpRequired && pumpVehicleId
+      ? prisma.vehicle.findFirst({ where: { id: String(pumpVehicleId), companyId: user.companyId, type: "PUMP" } })
+      : Promise.resolve(null),
   ]);
 
   if (!company || !plant || !site || !grade) {
     return jsonError("Invalid plant, site, or grade reference.", 404);
+  }
+  if (site.customerId !== String(customerId)) {
+    return jsonError("Customer does not match the selected site.", 400);
+  }
+  if (!officer) {
+    return jsonError("Invalid field officer reference.", 404);
+  }
+  if (pumpRequired && pumpVehicleId && !pump) {
+    return jsonError("Invalid pump vehicle reference.", 404);
   }
 
   const plantSettings = resolvePlantSettings(company.settings, plant.settingOverrides);
