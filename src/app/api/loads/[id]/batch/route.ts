@@ -102,7 +102,13 @@ export async function POST(
     load.order.grade
   );
 
-  const batchedQty = body?.batchedQtyM3 != null ? Number(body.batchedQtyM3) : load.plannedQtyM3;
+  const batchedQty =
+    body?.batchedQtyM3 !== undefined && body?.batchedQtyM3 !== null && body?.batchedQtyM3 !== ""
+      ? Number(body.batchedQtyM3)
+      : load.plannedQtyM3;
+  if (!Number.isFinite(batchedQty) || batchedQty <= 0) {
+    return jsonError("Actual batched quantity must be greater than 0 m³.", 400);
+  }
   const now = new Date();
   const otpPlain = String(Math.floor(1000 + Math.random() * 9000));
   const otpHash = await bcrypt.hash(otpPlain, 6);
