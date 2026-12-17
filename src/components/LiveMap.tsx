@@ -44,6 +44,15 @@ const AGE_HEX: Record<string, string> = {
   EXPIRED: "#7f1d1d",
 };
 
+function escapeHtml(str: string): string {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 export function LiveMap({
   plants = [],
   sites = [],
@@ -92,7 +101,7 @@ export function LiveMap({
           fillOpacity: 1,
           weight: 2,
         })
-          .bindPopup(`<b>Plant: ${p.code}</b><br/>${p.name}`)
+          .bindPopup(`<b>Plant: ${escapeHtml(p.code)}</b><br/>${escapeHtml(p.name)}`)
           .addTo(group);
       }
 
@@ -112,7 +121,7 @@ export function LiveMap({
           fillOpacity: 1,
           weight: 2,
         })
-          .bindPopup(`<b>Site:</b> ${s.name}`)
+          .bindPopup(`<b>Site:</b> ${escapeHtml(s.name)}`)
           .addTo(group);
       }
 
@@ -128,7 +137,7 @@ export function LiveMap({
           weight: 3,
         })
           .bindPopup(
-            `<b>${t.registration}</b> (${t.loadNo})<br/>Status: ${t.status}<br/>Age: <b>${t.ageMin} min</b> (${t.ageState})<br/>To: ${t.siteName}`
+            `<b>${escapeHtml(t.registration)}</b> (${escapeHtml(t.loadNo)})<br/>Status: ${escapeHtml(t.status)}<br/>Age: <b>${Number(t.ageMin)} min</b> (${escapeHtml(t.ageState)})<br/>To: ${escapeHtml(t.siteName)}`
           )
           .addTo(group);
       }
