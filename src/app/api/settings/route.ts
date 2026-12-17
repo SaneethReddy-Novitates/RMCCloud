@@ -79,6 +79,12 @@ export async function PATCH(req: NextRequest) {
     });
     if (!check.ok) return jsonError(check.error, 400);
 
+    const truckCap = Number(next.defaultTruckCapacityM3);
+    if (!Number.isFinite(truckCap) || truckCap <= 0 || truckCap > 20) {
+      return jsonError("Default truck capacity must be greater than 0 and at most 20 m³.", 400);
+    }
+    next.defaultTruckCapacityM3 = truckCap;
+
     next.shelfLifeMin = check.shelfLifeMin;
     next.amberThresholdMin = check.amberMin;
     next.redThresholdMin = check.redMin;

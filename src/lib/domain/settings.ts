@@ -93,15 +93,16 @@ export function normalizeAndValidateShelfLife(input: {
       ? Math.round(input.redMin)
       : Math.round(shelfLifeMin * 0.875);
 
-  if (
-    !Number.isFinite(shelfLifeMin) ||
-    !Number.isFinite(amberMin) ||
-    !Number.isFinite(redMin) ||
-    amberMin <= 0 ||
-    amberMin >= redMin ||
-    redMin >= shelfLifeMin ||
-    shelfLifeMin > 360
-  ) {
+  if (!Number.isFinite(shelfLifeMin) || !Number.isFinite(amberMin) || !Number.isFinite(redMin)) {
+    return { ok: false, error: "Shelf life, amber, and red thresholds must be valid numbers." };
+  }
+  if (amberMin <= 0) {
+    return { ok: false, error: "Amber threshold must be greater than 0 minutes." };
+  }
+  if (shelfLifeMin > 360) {
+    return { ok: false, error: "Shelf life must not exceed 360 minutes." };
+  }
+  if (amberMin >= redMin || redMin >= shelfLifeMin) {
     return { ok: false, error: SHELF_LIFE_VALIDATION_ERROR };
   }
 

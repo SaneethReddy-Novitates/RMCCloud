@@ -76,7 +76,16 @@ export function generateLoadPlan(input: LoadPlanInput): PlannedLoadSpec[] {
     startSequenceNo = 1,
   } = input;
 
-  if (orderedQtyM3 <= 0) return [];
+  if (
+    !Number.isFinite(orderedQtyM3) ||
+    orderedQtyM3 <= 0 ||
+    !Number.isFinite(defaultTruckCapacityM3) ||
+    defaultTruckCapacityM3 <= 0 ||
+    !Number.isFinite(pourRateM3PerHr) ||
+    pourRateM3PerHr <= 0
+  ) {
+    return [];
+  }
 
   const numLoads = Math.ceil(orderedQtyM3 / defaultTruckCapacityM3);
   const intervalMin = (defaultTruckCapacityM3 / pourRateM3PerHr) * 60;
