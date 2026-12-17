@@ -233,6 +233,7 @@ export async function POST(req: NextRequest) {
       include: { lines: true },
     });
     if (!count) return jsonError("Draft stock count not found", 404);
+    if (!canAccessPlant(user, count.plantId)) return jsonError("Forbidden for this plant", 403);
 
     const company = await prisma.company.findUnique({ where: { id: user.companyId } });
     const settings = parseCompanySettings(company?.settings);
@@ -271,6 +272,7 @@ export async function POST(req: NextRequest) {
       include: { plant: true, lines: { include: { material: true } } },
     });
     if (!count) return jsonError("Draft stock count not found", 404);
+    if (!canAccessPlant(user, count.plantId)) return jsonError("Forbidden for this plant", 403);
 
     const now = new Date();
     await prisma.$transaction(async (tx) => {

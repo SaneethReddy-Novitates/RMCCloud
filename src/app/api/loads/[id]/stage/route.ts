@@ -25,11 +25,6 @@ export async function POST(
   const stage = String(body?.stage ?? "");
   const clientEventId = body?.clientEventId ? String(body.clientEventId) : undefined;
 
-  if (clientEventId) {
-    const existing = await prisma.loadEvent.findUnique({ where: { clientEventId } });
-    if (existing) return jsonOk({ deduplicated: true, event: existing });
-  }
-
   const load = await prisma.load.findFirst({
     where: { id, companyId: user.companyId },
     include: {
@@ -53,6 +48,13 @@ export async function POST(
     ) {
       return jsonError("Field officers can only record Pour Started / Pour Ended on assigned orders.", 403);
     }
+  }
+
+  if (clientEventId) {
+    const existing = await prisma.loadEvent.findFirst({
+      where: { clientEventId, loadId: load.id, companyId: user.companyId },
+    });
+    if (existing) return jsonOk({ deduplicated: true, event: existing });
   }
 
   const serverNow = new Date();

@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk, requireSession } from "@/lib/api";
-import { canAccessPlant } from "@/lib/auth/rbac";
+import { canAccessPlant, hasRole } from "@/lib/auth/rbac";
 import { computeConcreteAge } from "@/lib/domain/lifecycles";
 import { calculateRejectionCost } from "@/lib/domain/shelf-life";
 import { resolvePlantSettings } from "@/lib/domain/settings";
@@ -29,6 +29,14 @@ export async function POST(
   });
   if (!load) return jsonError("Load not found", 404);
   if (!canAccessPlant(user, load.order.plantId)) return jsonError("Forbidden for this plant", 403);
+  const isSupervisor = hasRole(user, "DISPATCHER", "PLANT_MANAGER", "ADMIN");
+  if (!isSupervisor) {
+    const isAssignedDriver = hasRole(user, "DRIVER") && load.driverId === user.id;
+    const isAssignedOfficer = hasRole(user, "FIELD_OFFICER") && load.order.fieldOfficerId === user.id;
+    if (!isAssignedDriver && !isAssignedOfficer) {
+      return jsonError("Only the assigned driver or field officer can capture e-POD for this load.", 403);
+    }
+  }
   if (load.status !== "POURED") {
     return jsonError(`e-POD can only be captured when load is POURED (current: ${load.status}).`, 409);
   }

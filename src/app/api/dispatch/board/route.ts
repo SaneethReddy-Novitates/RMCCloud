@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
-import { jsonOk, requireSession } from "@/lib/api";
-import { getPlantScopeFilter } from "@/lib/auth/rbac";
+import { jsonError, jsonOk, requireSession } from "@/lib/api";
+import { canAccessPlant, getPlantScopeFilter } from "@/lib/auth/rbac";
 import { reconcileCompanyState } from "@/lib/domain/reconciler";
 import { ACTIVE_CLOCK_LOAD_STATUSES, computeConcreteAge } from "@/lib/domain/lifecycles";
 
@@ -14,12 +14,16 @@ export async function GET(req: NextRequest) {
 
   const { searchParams } = new URL(req.url);
   const plantId = searchParams.get("plantId");
+  if (plantId && !canAccessPlant(user, plantId)) {
+    return jsonError("Forbidden for this plant", 403);
+  }
   const plantFilter = getPlantScopeFilter(user);
 
-  const plantWhere = {
-    ...(plantFilter ? { plantId: plantFilter } : {}),
-    ...(plantId ? { plantId } : {}),
-  };
+  const plantWhere = plantId
+    ? { plantId }
+    : plantFilter
+    ? { plantId: plantFilter }
+    : {};
 
   const [plants, orders, activeLoads, unreadNotifications] = await Promise.all([
     prisma.plant.findMany({

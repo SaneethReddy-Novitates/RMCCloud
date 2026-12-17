@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk, requireSession } from "@/lib/api";
-import { canAccessPlant } from "@/lib/auth/rbac";
+import { canAccessPlant, getPlantScopeFilter } from "@/lib/auth/rbac";
 import { parseCompanySettings } from "@/lib/domain/settings";
 import { estimateTravelMinutes } from "@/lib/domain/geofence";
 import { rankDiversionCandidates } from "@/lib/domain/shelf-life";
@@ -28,9 +28,11 @@ export async function GET(
   const company = await prisma.company.findUnique({ where: { id: user.companyId } });
   const settings = parseCompanySettings(company?.settings);
 
+  const plantFilter = getPlantScopeFilter(user);
   const otherOrders = await prisma.order.findMany({
     where: {
       companyId: user.companyId,
+      ...(plantFilter ? { plantId: plantFilter } : {}),
       id: { not: load.orderId },
       gradeId: load.order.gradeId,
       pourDate: load.order.pourDate,
@@ -99,6 +101,9 @@ export async function POST(
 
   if (!load || !load.batchTime) return jsonError("Batched load not found", 404);
   if (!targetOrder) return jsonError("Target order not found", 404);
+  if (!canAccessPlant(user, load.order.plantId) || !canAccessPlant(user, targetOrder.plantId)) {
+    return jsonError("Forbidden for source or target plant", 403);
+  }
   if (!["BATCHED", "IN_TRANSIT", "AT_SITE"].includes(load.status)) {
     return jsonError(`Cannot divert load from status ${load.status}.`, 409);
   }

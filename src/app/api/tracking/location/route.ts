@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { jsonError, jsonOk, requireSession } from "@/lib/api";
+import { canAccessPlant, hasRole } from "@/lib/auth/rbac";
 import { detectGeofenceTransition, estimateTravelMinutes, mergeStageTimestamp } from "@/lib/domain/geofence";
 import { parseCompanySettings } from "@/lib/domain/settings";
 import { dispatchEventNotifications } from "@/lib/notifications/service";
@@ -27,6 +28,13 @@ export async function POST(req: NextRequest) {
     },
   });
   if (!load) return jsonError("Load not found", 404);
+  if (!canAccessPlant(user, load.order.plantId)) {
+    return jsonError("Forbidden for this plant", 403);
+  }
+  const isSupervisor = hasRole(user, "DISPATCHER", "PLANT_MANAGER", "ADMIN");
+  if (!isSupervisor && load.driverId !== user.id) {
+    return jsonError("Only the assigned driver or dispatch supervisor can update truck location.", 403);
+  }
 
   const company = await prisma.company.findUnique({ where: { id: user.companyId } });
   const settings = parseCompanySettings(company?.settings);
