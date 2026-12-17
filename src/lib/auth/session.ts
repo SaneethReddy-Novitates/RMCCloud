@@ -6,9 +6,13 @@ import type { AuthUser } from "./rbac";
 export const SESSION_COOKIE_NAME = "rmc_session";
 
 function getSecretKey(): Uint8Array {
-  const secret =
-    process.env.SESSION_SECRET ||
-    "rmc-cloud-dev-session-secret-change-in-production-32chars";
+  const secret = process.env.SESSION_SECRET;
+  if (!secret) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("SESSION_SECRET environment variable must be configured in production.");
+    }
+    return new TextEncoder().encode("rmc-cloud-dev-session-secret-change-in-production-32chars");
+  }
   return new TextEncoder().encode(secret);
 }
 
