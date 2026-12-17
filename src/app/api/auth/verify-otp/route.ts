@@ -46,10 +46,6 @@ export async function POST(req: NextRequest) {
     }
     const matches = await bcrypt.compare(otp, latest.codeHash);
     if (!matches) {
-      await prisma.otpCode.updateMany({
-        where: { id: latest.id, attempts: { gte: 5 } },
-        data: { used: true },
-      });
       return jsonError("Invalid or expired OTP.", 401);
     }
     const consumed = await prisma.otpCode.updateMany({
