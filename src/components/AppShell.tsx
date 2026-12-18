@@ -74,7 +74,7 @@ export function AppShell({ children, activeLoads, onRefresh }: AppShellProps) {
   const has = (...allowed: string[]) => roles.some((r) => allowed.includes(r));
 
   const navItems = [
-    { href: "/dispatch", label: "Dispatch Board", icon: LayoutDashboard, show: has("ADMIN", "DISPATCHER", "PLANT_MANAGER", "QC", "MD") },
+    { href: "/dispatch", label: "Dispatch Board", icon: LayoutDashboard, show: has("ADMIN", "DISPATCHER", "BATCHING_OPERATOR", "PLANT_MANAGER", "QC", "MD") },
     { href: "/batch-queue", label: "Batch Queue", icon: Factory, show: has("ADMIN", "DISPATCHER", "BATCHING_OPERATOR", "PLANT_MANAGER") },
     { href: "/orders", label: "Orders", icon: ClipboardList, show: has("ADMIN", "DISPATCHER", "PLANT_MANAGER", "FIELD_OFFICER", "MD") },
     { href: "/stock", label: "Material Stock", icon: Boxes, show: has("ADMIN", "DISPATCHER", "PLANT_MANAGER", "PLANT_STORES", "QC", "MD") },
