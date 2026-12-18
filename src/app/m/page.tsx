@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Bell,
@@ -56,6 +56,7 @@ export default function MobilePwaPage() {
   const [alerts, setAlerts] = useState<any[]>([]);
   const [tab, setTab] = useState<"trip" | "field" | "alerts">("trip");
   const [lang, setLang] = useState<"EN" | "TE" | "HI">("EN");
+  const initAppliedRef = useRef(false);
   const [online, setOnline] = useState(true);
   const [queue, setQueue] = useState<OfflineAction[]>([]);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -93,10 +94,13 @@ export default function MobilePwaPage() {
       const [meJ, lJ, oJ, nJ] = await Promise.all([meRes.json(), lRes.json(), oRes.json(), nRes.json()]);
       if (meJ.data?.user) {
         setUser(meJ.data.user);
-        setLang((prev) => prev || meJ.data.user.language || "EN");
-        const roles: string[] = meJ.data.user.roles ?? [];
-        if (roles.includes("FIELD_OFFICER") && !roles.includes("DRIVER")) {
-          setTab("field");
+        if (!initAppliedRef.current) {
+          initAppliedRef.current = true;
+          if (meJ.data.user.language) setLang(meJ.data.user.language);
+          const roles: string[] = meJ.data.user.roles ?? [];
+          if (roles.includes("FIELD_OFFICER") && !roles.includes("DRIVER")) {
+            setTab("field");
+          }
         }
       }
       setLoads(lJ.data?.loads ?? []);
@@ -563,17 +567,15 @@ export default function MobilePwaPage() {
 
         {/* Clean Role-Smart Bottom Nav */}
         <nav className="sticky bottom-0 bg-white border-t border-slate-200 flex text-xs font-extrabold shadow-[0_-4px_12px_rgba(0,0,0,0.05)]">
-          {!isOnlyField && (
-            <button
-              onClick={() => setTab("trip")}
-              className={`flex-1 py-3.5 flex flex-col items-center gap-1 ${
-                tab === "trip" ? "text-indigo-600 bg-indigo-50/50" : "text-slate-500"
-              }`}
-            >
-              <Truck className="w-5 h-5" />
-              My Trip
-            </button>
-          )}
+          <button
+            onClick={() => setTab("trip")}
+            className={`flex-1 py-3.5 flex flex-col items-center gap-1 ${
+              tab === "trip" ? "text-indigo-600 bg-indigo-50/50" : "text-slate-500"
+            }`}
+          >
+            <Truck className="w-5 h-5" />
+            {isOnlyField ? "Active Load" : "My Trip"}
+          </button>
           {!isOnlyDriver && (
             <button
               onClick={() => setTab("field")}
