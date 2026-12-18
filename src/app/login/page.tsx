@@ -28,6 +28,8 @@ export default function LoginPage() {
       router.push("/m");
     } else if (roles.length === 1 && roles[0] === "BATCHING_OPERATOR") {
       router.push("/batch-queue");
+    } else if (roles.length === 1 && roles[0] === "PLANT_STORES") {
+      router.push("/stock");
     } else {
       router.push("/dispatch");
     }

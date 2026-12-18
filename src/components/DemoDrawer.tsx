@@ -62,6 +62,8 @@ export function DemoDrawer({ currentUserId, activeLoads = [], onActionComplete }
       window.location.href = "/m";
     } else if (u.roles.length === 1 && u.roles[0] === "BATCHING_OPERATOR") {
       window.location.href = "/batch-queue";
+    } else if (u.roles.length === 1 && u.roles[0] === "PLANT_STORES") {
+      window.location.href = "/stock";
     } else {
       window.location.href = "/dispatch";
     }
