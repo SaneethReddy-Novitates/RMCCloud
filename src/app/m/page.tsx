@@ -59,6 +59,7 @@ export default function MobilePwaPage() {
   const [online, setOnline] = useState(true);
   const [queue, setQueue] = useState<OfflineAction[]>([]);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   // e-POD modal state
@@ -67,7 +68,7 @@ export default function MobilePwaPage() {
     receivedQtyM3: 7,
     receiverName: "Arjun Rao",
     otp: "",
-    slumpMm: "100",
+    slumpMm: "",
   });
 
   // Field Officer Ready / Hold modal state
@@ -170,9 +171,12 @@ export default function MobilePwaPage() {
       const j = await res.json();
       setBusy(false);
       if (!res.ok) {
-        setMsg({ type: "err", text: j.error || "Could not update. Please try again." });
+        const errText = j.error || "Could not update. Please try again.";
+        setMsg({ type: "err", text: errText });
+        setModalError(errText);
         return false;
       }
+      setModalError(null);
       setMsg({ type: "ok", text: successText });
       loadData();
       return true;
@@ -439,12 +443,13 @@ export default function MobilePwaPage() {
                       <button
                         disabled={busy}
                         onClick={() => {
+                          setModalError(null);
                           setEpodLoad(activeTrip);
                           setEpodForm({
                             receivedQtyM3: activeTrip.batchedQtyM3 ?? activeTrip.plannedQtyM3,
                             receiverName: "Arjun Rao",
                             otp: activeTrip.deliveryOtpPlain ?? "",
-                            slumpMm: "100",
+                            slumpMm: "",
                           });
                         }}
                         className="w-full min-h-[68px] py-4 px-5 rounded-2xl bg-amber-500 hover:bg-amber-600 active:scale-[0.99] text-slate-950 font-black text-xl shadow-lg flex items-center justify-center gap-2.5 disabled:opacity-50"
@@ -703,6 +708,12 @@ export default function MobilePwaPage() {
               <CheckCircle2 className="w-6 h-6 text-emerald-600" /> Delivery Slip
             </h3>
 
+            {modalError && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm font-bold">
+                {modalError}
+              </div>
+            )}
+
             <div className="space-y-3.5">
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1.5">
@@ -760,11 +771,28 @@ export default function MobilePwaPage() {
                   className="w-full rounded-xl border border-slate-300 px-4 py-3 text-base font-semibold text-slate-900"
                 />
               </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  Slump Measurement in mm (optional)
+                </label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  placeholder="Leave blank if not measured"
+                  value={epodForm.slumpMm}
+                  onChange={(e) => setEpodForm({ ...epodForm, slumpMm: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-base font-semibold text-slate-900"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5 pt-2">
               <button
-                onClick={() => setEpodLoad(null)}
+                onClick={() => {
+                  setEpodLoad(null);
+                  setModalError(null);
+                }}
                 className="py-3.5 rounded-2xl bg-slate-100 text-slate-700 font-bold text-sm"
               >
                 Cancel
