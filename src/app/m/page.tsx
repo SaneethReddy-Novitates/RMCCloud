@@ -829,13 +829,28 @@ export default function MobilePwaPage() {
               <button
                 disabled={busy}
                 onClick={async () => {
+                  const trimmedReceiver = epodForm.receiverName.trim();
+                  const parsedSlump = epodForm.slumpMm.trim() !== "" ? Number(epodForm.slumpMm) : null;
+                  if (!trimmedReceiver) {
+                    setModalError("Site receiver name is required.");
+                    return;
+                  }
+                  if (!Number.isFinite(epodForm.receivedQtyM3) || epodForm.receivedQtyM3 <= 0) {
+                    setModalError("Delivered quantity must be greater than 0.");
+                    return;
+                  }
+                  if (parsedSlump !== null && (!Number.isFinite(parsedSlump) || parsedSlump < 0 || parsedSlump > 300)) {
+                    setModalError("Slump measurement must be between 0 and 300 mm.");
+                    return;
+                  }
+                  setModalError(null);
                   const ok = await sendAction(
                     `/api/loads/${epodLoad.id}/epod`,
                     {
                       receivedQtyM3: epodForm.receivedQtyM3,
-                      receiverName: epodForm.receiverName,
-                      otp: epodForm.otp,
-                      slumpMm: epodForm.slumpMm ? Number(epodForm.slumpMm) : null,
+                      receiverName: trimmedReceiver,
+                      otp: epodForm.otp.trim(),
+                      slumpMm: parsedSlump,
                     },
                     "Delivery Slip Confirmed!"
                   );
