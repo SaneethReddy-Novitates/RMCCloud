@@ -2,10 +2,27 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Bell, CheckCircle2, Navigation, Wifi, WifiOff, ArrowLeft } from "lucide-react";
+import {
+  Bell,
+  CheckCircle2,
+  Navigation,
+  Wifi,
+  WifiOff,
+  ArrowLeft,
+  Truck,
+  MapPin,
+  ClipboardCheck,
+  PauseCircle,
+  Check,
+  Minus,
+  Plus,
+  AlertTriangle,
+  LogOut,
+} from "lucide-react";
 import { AgeBadge } from "@/components/AgeBadge";
 import { DemoDrawer } from "@/components/DemoDrawer";
 import { MOBILE_UI_LABELS } from "@/lib/i18n/messages";
+import { formatLoadStatus, formatSiteStatus, formatHoldReason } from "@/lib/ui/labels";
 
 interface OfflineAction {
   clientEventId: string;
@@ -16,6 +33,22 @@ interface OfflineAction {
 
 const QUEUE_KEY = "rmc_offline_queue_v1";
 
+const TRIP_STEPS = [
+  { key: "BATCHED", label: "Batched" },
+  { key: "IN_TRANSIT", label: "On Way" },
+  { key: "AT_SITE", label: "At Site" },
+  { key: "POURING", label: "Pouring" },
+  { key: "POURED", label: "Slip" },
+  { key: "DELIVERED", label: "Return" },
+];
+
+const HOLD_REASONS = [
+  { value: "PUMP_NOT_READY", label: "Pump Not Ready" },
+  { value: "SLAB_NOT_READY", label: "Slab Not Ready" },
+  { value: "ACCESS_BLOCKED", label: "Road / Access Blocked" },
+  { value: "LABOUR_UNAVAILABLE", label: "Labour Unavailable" },
+];
+
 export default function MobilePwaPage() {
   const [user, setUser] = useState<any>(null);
   const [loads, setLoads] = useState<any[]>([]);
@@ -25,7 +58,8 @@ export default function MobilePwaPage() {
   const [lang, setLang] = useState<"EN" | "TE" | "HI">("EN");
   const [online, setOnline] = useState(true);
   const [queue, setQueue] = useState<OfflineAction[]>([]);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
 
   // e-POD modal state
   const [epodLoad, setEpodLoad] = useState<any>(null);
@@ -34,8 +68,16 @@ export default function MobilePwaPage() {
     receiverName: "Arjun Rao",
     otp: "",
     slumpMm: "100",
-    useSignature: false,
   });
+
+  // Field Officer Ready / Hold modal state
+  const [readyOrder, setReadyOrder] = useState<any>(null);
+  const [readyChecks, setReadyChecks] = useState({
+    pumpReady: true,
+    accessClear: true,
+    labourPresent: true,
+  });
+  const [holdOrder, setHoldOrder] = useState<any>(null);
 
   const t = MOBILE_UI_LABELS[lang];
 
@@ -50,8 +92,9 @@ export default function MobilePwaPage() {
       const [meJ, lJ, oJ, nJ] = await Promise.all([meRes.json(), lRes.json(), oRes.json(), nRes.json()]);
       if (meJ.data?.user) {
         setUser(meJ.data.user);
-        setLang(meJ.data.user.language ?? "EN");
-        if (meJ.data.user.roles.includes("FIELD_OFFICER") && !meJ.data.user.roles.includes("DRIVER")) {
+        setLang((prev) => prev || meJ.data.user.language || "EN");
+        const roles: string[] = meJ.data.user.roles ?? [];
+        if (roles.includes("FIELD_OFFICER") && !roles.includes("DRIVER")) {
           setTab("field");
         }
       }
@@ -77,7 +120,7 @@ export default function MobilePwaPage() {
         });
         if (!res.ok) {
           const j = await res.json().catch(() => ({}));
-          setMsg(`Sync conflict: ${j.error ?? "Server state changed while offline (FR-TRP-11)."}`);
+          setMsg({ type: "err", text: j.error ?? "Status changed on server while offline." });
         }
       } catch {
         remaining.push(item);
@@ -107,16 +150,17 @@ export default function MobilePwaPage() {
     };
   }, [loadData, flushQueue]);
 
-  async function sendAction(url: string, body: Record<string, unknown>) {
+  async function sendAction(url: string, body: Record<string, unknown>, successText = "Done! Updated.") {
     const clientEventId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     if (!online) {
       const next = [...queue, { clientEventId, url, body, createdAt: new Date().toISOString() }];
       localStorage.setItem(QUEUE_KEY, JSON.stringify(next));
       setQueue(next);
-      setMsg("Saved offline — will sync automatically when network returns.");
-      return;
+      setMsg({ type: "ok", text: "Saved offline. It will send automatically when internet returns." });
+      return true;
     }
 
+    setBusy(true);
     try {
       const res = await fetch(url, {
         method: "POST",
@@ -124,78 +168,159 @@ export default function MobilePwaPage() {
         body: JSON.stringify({ ...body, clientEventId }),
       });
       const j = await res.json();
-      setMsg(res.ok ? "Updated successfully." : `Notice: ${j.error}`);
+      setBusy(false);
+      if (!res.ok) {
+        setMsg({ type: "err", text: j.error || "Could not update. Please try again." });
+        return false;
+      }
+      setMsg({ type: "ok", text: successText });
       loadData();
+      return true;
     } catch {
+      setBusy(false);
       const next = [...queue, { clientEventId, url, body, createdAt: new Date().toISOString() }];
       localStorage.setItem(QUEUE_KEY, JSON.stringify(next));
       setQueue(next);
-      setMsg("Network unavailable — action queued offline.");
+      setMsg({ type: "ok", text: "No internet — saved on phone. Will send automatically." });
+      return true;
     }
   }
+
+  async function logout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    window.location.href = "/login";
+  }
+
+  const roles: string[] = user?.roles ?? [];
+  const isOnlyDriver = roles.includes("DRIVER") && !roles.some((r) => ["FIELD_OFFICER", "ADMIN", "DISPATCHER", "PLANT_MANAGER"].includes(r));
+  const isOnlyField = roles.includes("FIELD_OFFICER") && !roles.some((r) => ["DRIVER", "ADMIN", "DISPATCHER", "PLANT_MANAGER"].includes(r));
+  const canOpenPortal = roles.some((r) => ["ADMIN", "DISPATCHER", "BATCHING_OPERATOR", "PLANT_MANAGER", "QC", "MD", "PLANT_STORES"].includes(r));
 
   const activeTrip = loads.find((l) =>
     ["BATCHED", "IN_TRANSIT", "AT_SITE", "POURING", "POURED", "DELIVERED"].includes(l.status)
   );
+  const currentStepIdx = activeTrip ? TRIP_STEPS.findIndex((s) => s.key === activeTrip.status) : -1;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center">
-      <div className="w-full max-w-md min-h-screen bg-slate-900 flex flex-col shadow-2xl">
-        {/* Top Bar with Offline Sync Indicator (FR-TRP-10) */}
-        <header className="px-4 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Link href="/dispatch" className="p-1 rounded hover:bg-slate-800 text-slate-400">
-              <ArrowLeft className="w-4 h-4" />
-            </Link>
-            <div>
-              <div className="text-sm font-extrabold">RMC Field App</div>
-              <div className="text-[11px] text-slate-400">{user?.name ?? "Field User"}</div>
+    <div className="min-h-screen bg-slate-200 flex flex-col items-center">
+      <div className="w-full max-w-md min-h-screen bg-slate-50 flex flex-col shadow-xl">
+        {/* Clean High-Contrast Top Header */}
+        <header className="bg-white border-b border-slate-200 px-4 pt-3.5 pb-3 space-y-2.5 sticky top-0 z-20">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              {canOpenPortal && (
+                <Link
+                  href="/dispatch"
+                  className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700"
+                  title="Back to Office Portal"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </Link>
+              )}
+              <div>
+                <div className="text-base font-extrabold text-slate-900 leading-tight">
+                  {user?.name ?? "RMC Field App"}
+                </div>
+                <div className="text-xs text-slate-500">
+                  {isOnlyDriver ? "Driver Trip Screen" : isOnlyField ? "Site Officer Screen" : "Driver & Field App"}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => setOnline(!online)}
+                title="Tap to test offline mode"
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-bold border ${
+                  queue.length > 0
+                    ? "bg-amber-100 text-amber-900 border-amber-300"
+                    : online
+                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                    : "bg-red-100 text-red-800 border-red-300"
+                }`}
+              >
+                {online ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+                {queue.length > 0 ? `${queue.length} ${t.actionsWaiting}` : t.allSynced}
+              </button>
+              <button
+                onClick={logout}
+                className="p-2 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200"
+                title="Sign out"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <select
-              value={lang}
-              onChange={(e) => setLang(e.target.value as any)}
-              className="bg-slate-800 text-xs rounded px-2 py-1 border border-slate-700"
-            >
-              <option value="EN">EN</option>
-              <option value="TE">తె</option>
-              <option value="HI">हि</option>
-            </select>
-            <button
-              onClick={() => setOnline(!online)}
-              title="Toggle offline simulation"
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-bold ${
-                queue.length > 0
-                  ? "bg-amber-500 text-slate-950"
-                  : online
-                  ? "bg-emerald-900/60 text-emerald-300"
-                  : "bg-red-900 text-red-200"
-              }`}
-            >
-              {online ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-              {queue.length > 0 ? `${queue.length} ${t.actionsWaiting}` : t.allSynced}
-            </button>
+          {/* One-Tap Language Pills */}
+          <div className="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl">
+            {(
+              [
+                { code: "EN", label: "English" },
+                { code: "TE", label: "తెలుగు" },
+                { code: "HI", label: "हिन्दी" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.code}
+                onClick={() => setLang(opt.code)}
+                className={`py-1.5 rounded-lg text-xs font-bold transition ${
+                  lang === opt.code
+                    ? "bg-white text-indigo-700 shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
         </header>
 
+        {/* Feedback Toast */}
         {msg && (
-          <div className="mx-4 mt-3 p-2.5 rounded-lg bg-indigo-900/70 border border-indigo-500 text-xs text-indigo-100">
-            {msg}
+          <div
+            className={`mx-4 mt-3 p-3.5 rounded-2xl border text-sm font-bold flex items-center justify-between gap-2 ${
+              msg.type === "ok"
+                ? "bg-emerald-50 border-emerald-300 text-emerald-900"
+                : "bg-red-50 border-red-300 text-red-900"
+            }`}
+          >
+            <span>{msg.text}</span>
+            <button onClick={() => setMsg(null)} className="text-xs underline shrink-0">
+              OK
+            </button>
           </div>
         )}
 
-        {/* Main Mobile Content */}
-        <div className="flex-1 p-4 space-y-4 overflow-y-auto pb-24">
+        {/* Main Content */}
+        <div className="flex-1 p-4 space-y-4 overflow-y-auto pb-28">
+          {/* DRIVER TRIP TAB */}
           {tab === "trip" && (
             <>
               {!activeTrip ? (
-                <div className="rounded-2xl bg-slate-800 p-8 text-center text-slate-400">
-                  {t.noTrip}
+                <div className="rounded-3xl bg-white border border-slate-200 p-8 text-center space-y-3 shadow-sm">
+                  <div className="w-16 h-16 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                    <Truck className="w-8 h-8" />
+                  </div>
+                  <div className="text-lg font-extrabold text-slate-800">{t.noTrip}</div>
+                  <p className="text-sm text-slate-500">
+                    When the plant batches your next concrete load, it will appear right here automatically.
+                  </p>
                 </div>
               ) : (
                 <div className="space-y-4">
+                  {/* Diverted Alert Banner */}
+                  {activeTrip.divertedFromOrderId && (
+                    <div className="p-4 rounded-2xl bg-amber-400 text-slate-950 font-extrabold text-sm flex items-start gap-2.5 shadow">
+                      <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+                      <div>
+                        <div>NEW DESTINATION (DIVERTED)</div>
+                        <div className="font-bold text-base mt-0.5">{activeTrip.order.site.name}</div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Concrete Freshness Clock */}
                   <AgeBadge
                     size="lg"
                     batchTime={activeTrip.batchTime}
@@ -205,69 +330,114 @@ export default function MobilePwaPage() {
                     effectiveShelfLifeMin={activeTrip.effectiveShelfLifeMin}
                   />
 
-                  {activeTrip.divertedFromOrderId && (
-                    <div className="p-3 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs">
-                      DIVERTED LOAD — New Destination: {activeTrip.order.site.name}
+                  {/* Visual Step Progress */}
+                  <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+                    <div className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-3">
+                      Trip Progress · {formatLoadStatus(activeTrip.status)}
                     </div>
-                  )}
+                    <div className="grid grid-cols-6 gap-1">
+                      {TRIP_STEPS.map((step, idx) => {
+                        const done = idx < currentStepIdx;
+                        const active = idx === currentStepIdx;
+                        return (
+                          <div key={step.key} className="flex flex-col items-center text-center">
+                            <div
+                              className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-extrabold ${
+                                done
+                                  ? "bg-emerald-600 text-white"
+                                  : active
+                                  ? "bg-indigo-600 text-white ring-4 ring-indigo-100"
+                                  : "bg-slate-200 text-slate-500"
+                              }`}
+                            >
+                              {done ? <Check className="w-4 h-4" /> : idx + 1}
+                            </div>
+                            <span
+                              className={`text-[10px] mt-1 font-bold leading-tight ${
+                                active ? "text-indigo-700" : done ? "text-emerald-700" : "text-slate-400"
+                              }`}
+                            >
+                              {step.label}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-                  <div className="rounded-2xl bg-slate-800 p-4 space-y-2 border border-slate-700">
-                    <div className="flex items-center justify-between">
-                      <span className="text-lg font-black">{activeTrip.loadNo}</span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-indigo-600 text-xs font-bold">
-                        {activeTrip.status}
+                  {/* Destination & Truck Details Card */}
+                  <div className="rounded-2xl bg-white p-5 border border-slate-200 shadow-sm space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold uppercase text-slate-400">Deliver To</div>
+                        <div className="text-xl font-black text-slate-900 mt-0.5 leading-snug">
+                          {activeTrip.order.site.name}
+                        </div>
+                        <div className="text-sm text-slate-600 font-medium">
+                          {activeTrip.order.customer.name}
+                        </div>
+                      </div>
+                      <span className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-sm font-black shrink-0">
+                        {activeTrip.order.grade.code} · {activeTrip.batchedQtyM3 ?? activeTrip.plannedQtyM3} m³
                       </span>
                     </div>
-                    <div className="text-sm font-semibold text-white">{activeTrip.order.site.name}</div>
-                    <div className="text-xs text-slate-400">
-                      {activeTrip.order.customer.name} · {activeTrip.order.grade.code} ·{" "}
-                      {activeTrip.batchedQtyM3 ?? activeTrip.plannedQtyM3} m³ · {activeTrip.truckVehicle?.registration}
+
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs text-slate-600">
+                      <span>Load: <b className="text-slate-900">{activeTrip.loadNo}</b></span>
+                      <span>Truck: <b className="text-slate-900">{activeTrip.truckVehicle?.registration ?? "—"}</b></span>
                     </div>
+
                     <a
                       href={`https://www.google.com/maps/dir/?api=1&destination=${activeTrip.order.site.lat},${activeTrip.order.site.lng}`}
                       target="_blank"
-                      className="mt-2 w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm flex items-center justify-center gap-2"
+                      rel="noreferrer"
+                      className="w-full py-3.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-base flex items-center justify-center gap-2 shadow-sm"
                     >
-                      <Navigation className="w-4 h-4" /> {t.navigate}
+                      <Navigation className="w-5 h-5" /> {t.navigate}
                     </a>
                   </div>
 
-                  {/* Large Single-Tap Stage Buttons (FR-TRP-03/05) */}
-                  <div className="grid grid-cols-1 gap-2.5">
+                  {/* ONE GIANT NEXT-STEP THUMB BUTTON */}
+                  <div className="pt-1">
                     {activeTrip.status === "BATCHED" && (
                       <button
-                        onClick={() => sendAction(`/api/loads/${activeTrip.id}/stage`, { stage: "LEFT_PLANT" })}
-                        className="w-full py-4 rounded-xl bg-indigo-600 text-white font-extrabold text-base"
+                        disabled={busy}
+                        onClick={() => sendAction(`/api/loads/${activeTrip.id}/stage`, { stage: "LEFT_PLANT" }, "Marked: Left Plant")}
+                        className="w-full min-h-[68px] py-4 px-5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-black text-xl shadow-lg flex items-center justify-center gap-2.5 disabled:opacity-50"
                       >
-                        {t.leftPlant}
+                        <Truck className="w-6 h-6" /> {t.leftPlant}
                       </button>
                     )}
                     {activeTrip.status === "IN_TRANSIT" && (
                       <button
-                        onClick={() => sendAction(`/api/loads/${activeTrip.id}/stage`, { stage: "REACHED_SITE" })}
-                        className="w-full py-4 rounded-xl bg-indigo-600 text-white font-extrabold text-base"
+                        disabled={busy}
+                        onClick={() => sendAction(`/api/loads/${activeTrip.id}/stage`, { stage: "REACHED_SITE" }, "Marked: Reached Site")}
+                        className="w-full min-h-[68px] py-4 px-5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-black text-xl shadow-lg flex items-center justify-center gap-2.5 disabled:opacity-50"
                       >
-                        {t.reachedSite}
+                        <MapPin className="w-6 h-6" /> {t.reachedSite}
                       </button>
                     )}
                     {activeTrip.status === "AT_SITE" && (
                       <button
-                        onClick={() => sendAction(`/api/loads/${activeTrip.id}/stage`, { stage: "POUR_STARTED" })}
-                        className="w-full py-4 rounded-xl bg-emerald-600 text-white font-extrabold text-base"
+                        disabled={busy}
+                        onClick={() => sendAction(`/api/loads/${activeTrip.id}/stage`, { stage: "POUR_STARTED" }, "Marked: Pour Started")}
+                        className="w-full min-h-[68px] py-4 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-black text-xl shadow-lg flex items-center justify-center gap-2.5 disabled:opacity-50"
                       >
-                        {t.pourStarted}
+                        <CheckCircle2 className="w-6 h-6" /> {t.pourStarted}
                       </button>
                     )}
                     {activeTrip.status === "POURING" && (
                       <button
-                        onClick={() => sendAction(`/api/loads/${activeTrip.id}/stage`, { stage: "POUR_ENDED" })}
-                        className="w-full py-4 rounded-xl bg-emerald-600 text-white font-extrabold text-base"
+                        disabled={busy}
+                        onClick={() => sendAction(`/api/loads/${activeTrip.id}/stage`, { stage: "POUR_ENDED" }, "Marked: Pour Finished")}
+                        className="w-full min-h-[68px] py-4 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-black text-xl shadow-lg flex items-center justify-center gap-2.5 disabled:opacity-50"
                       >
-                        {t.pourEnded}
+                        <CheckCircle2 className="w-6 h-6" /> {t.pourEnded}
                       </button>
                     )}
                     {activeTrip.status === "POURED" && (
                       <button
+                        disabled={busy}
                         onClick={() => {
                           setEpodLoad(activeTrip);
                           setEpodForm({
@@ -275,20 +445,20 @@ export default function MobilePwaPage() {
                             receiverName: "Arjun Rao",
                             otp: activeTrip.deliveryOtpPlain ?? "",
                             slumpMm: "100",
-                            useSignature: false,
                           });
                         }}
-                        className="w-full py-4 rounded-xl bg-amber-500 text-slate-950 font-extrabold text-base"
+                        className="w-full min-h-[68px] py-4 px-5 rounded-2xl bg-amber-500 hover:bg-amber-600 active:scale-[0.99] text-slate-950 font-black text-xl shadow-lg flex items-center justify-center gap-2.5 disabled:opacity-50"
                       >
-                        {t.captureEpod}
+                        <ClipboardCheck className="w-6 h-6" /> {t.captureEpod}
                       </button>
                     )}
                     {activeTrip.status === "DELIVERED" && (
                       <button
-                        onClick={() => sendAction(`/api/loads/${activeTrip.id}/stage`, { stage: "BACK_AT_PLANT" })}
-                        className="w-full py-4 rounded-xl bg-slate-700 text-white font-extrabold text-base"
+                        disabled={busy}
+                        onClick={() => sendAction(`/api/loads/${activeTrip.id}/stage`, { stage: "BACK_AT_PLANT" }, "Trip complete — back at plant!")}
+                        className="w-full min-h-[68px] py-4 px-5 rounded-2xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white font-black text-xl shadow-lg flex items-center justify-center gap-2.5 disabled:opacity-50"
                       >
-                        {t.backAtPlant}
+                        <Truck className="w-6 h-6" /> {t.backAtPlant}
                       </button>
                     )}
                   </div>
@@ -297,149 +467,326 @@ export default function MobilePwaPage() {
             </>
           )}
 
+          {/* FIELD OFFICER SITES TAB */}
           {tab === "field" && (
             <div className="space-y-3">
-              {orders.map((o) => (
-                <div key={o.id} className="rounded-2xl bg-slate-800 p-4 border border-slate-700 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-sm">{o.orderNo}</span>
-                    <span className="px-2 py-0.5 rounded bg-slate-700 text-xs font-bold">{o.siteStatus}</span>
-                  </div>
-                  <div className="text-xs text-slate-300">{o.site.name} · {o.grade.code} · {o.orderedQtyM3} m³</div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      onClick={() =>
-                        sendAction(`/api/orders/${o.id}/site-status`, {
-                          siteStatus: "READY",
-                          checks: { pumpReady: true, accessClear: true, labourPresent: true },
-                        })
-                      }
-                      className="py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-xs"
-                    >
-                      {t.siteReady}
-                    </button>
-                    <button
-                      onClick={() =>
-                        sendAction(`/api/orders/${o.id}/site-status`, {
-                          siteStatus: "HOLD",
-                          reason: "PUMP_NOT_READY",
-                        })
-                      }
-                      className="py-2.5 rounded-xl bg-red-600 text-white font-bold text-xs"
-                    >
-                      {t.reportHold}
-                    </button>
-                  </div>
+              {orders.length === 0 && (
+                <div className="rounded-2xl bg-white border border-slate-200 p-8 text-center text-slate-500 text-sm">
+                  No orders assigned for today.
                 </div>
-              ))}
+              )}
+              {orders.map((o) => {
+                const isReady = o.siteStatus === "READY";
+                const isHold = o.siteStatus === "HOLD";
+                return (
+                  <div
+                    key={o.id}
+                    className="rounded-2xl bg-white p-5 border border-slate-200 shadow-sm space-y-3.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-lg font-black text-slate-900 leading-snug">
+                          {o.site.name}
+                        </div>
+                        <div className="text-sm text-slate-600 font-medium">{o.customer.name}</div>
+                        <div className="text-xs text-slate-500 mt-1">
+                          {o.orderNo} · <b>{o.grade.code}</b> · <b>{o.orderedQtyM3} m³</b>
+                        </div>
+                      </div>
+                      <span
+                        className={`px-3 py-1 rounded-full text-xs font-extrabold shrink-0 ${
+                          isReady
+                            ? "bg-emerald-100 text-emerald-800"
+                            : isHold
+                            ? "bg-red-100 text-red-800"
+                            : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {formatSiteStatus(o.siteStatus)}
+                      </span>
+                    </div>
+
+                    {isHold && o.siteHoldReason && (
+                      <div className="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-800">
+                        Hold Reason: {formatHoldReason(o.siteHoldReason)}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2.5 pt-1">
+                      <button
+                        onClick={() => {
+                          setReadyOrder(o);
+                          setReadyChecks({ pumpReady: true, accessClear: true, labourPresent: true });
+                        }}
+                        className="py-3.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-sm"
+                      >
+                        <CheckCircle2 className="w-5 h-5" /> {t.siteReady}
+                      </button>
+                      <button
+                        onClick={() => setHoldOrder(o)}
+                        className="py-3.5 px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-sm"
+                      >
+                        <PauseCircle className="w-5 h-5" /> {t.reportHold}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
 
+          {/* ALERTS TAB */}
           {tab === "alerts" && (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {alerts.length === 0 && (
-                <div className="text-center text-xs text-slate-400 py-8">No notifications yet.</div>
+                <div className="rounded-2xl bg-white border border-slate-200 p-8 text-center text-slate-400 text-sm">
+                  No alerts yet.
+                </div>
               )}
               {alerts.map((n) => (
-                <div key={n.id} className="rounded-xl bg-slate-800 p-3 border border-slate-700 text-xs">
-                  <div className="font-bold text-indigo-300">{n.title}</div>
-                  <div className="text-slate-200 mt-0.5">{n.body}</div>
-                  <div className="text-[10px] text-slate-500 mt-1">{new Date(n.createdAt).toLocaleString()}</div>
+                <div key={n.id} className="rounded-2xl bg-white p-4 border border-slate-200 shadow-sm">
+                  <div className="font-extrabold text-sm text-slate-900">{n.title}</div>
+                  <div className="text-sm text-slate-600 mt-1">{n.body}</div>
+                  <div className="text-[11px] text-slate-400 mt-2">
+                    {new Date(n.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                  </div>
                 </div>
               ))}
             </div>
           )}
         </div>
 
-        {/* Bottom Mobile Nav */}
-        <nav className="sticky bottom-0 bg-slate-950 border-t border-slate-800 grid grid-cols-3 text-xs font-bold">
-          <button
-            onClick={() => setTab("trip")}
-            className={`py-3 ${tab === "trip" ? "text-indigo-400" : "text-slate-400"}`}
-          >
-            Driver Trip
-          </button>
-          <button
-            onClick={() => setTab("field")}
-            className={`py-3 ${tab === "field" ? "text-indigo-400" : "text-slate-400"}`}
-          >
-            Field Orders
-          </button>
+        {/* Clean Role-Smart Bottom Nav */}
+        <nav className="sticky bottom-0 bg-white border-t border-slate-200 flex text-xs font-extrabold shadow-[0_-4px_12px_rgba(0,0,0,0.05)]">
+          {!isOnlyField && (
+            <button
+              onClick={() => setTab("trip")}
+              className={`flex-1 py-3.5 flex flex-col items-center gap-1 ${
+                tab === "trip" ? "text-indigo-600 bg-indigo-50/50" : "text-slate-500"
+              }`}
+            >
+              <Truck className="w-5 h-5" />
+              My Trip
+            </button>
+          )}
+          {!isOnlyDriver && (
+            <button
+              onClick={() => setTab("field")}
+              className={`flex-1 py-3.5 flex flex-col items-center gap-1 ${
+                tab === "field" ? "text-indigo-600 bg-indigo-50/50" : "text-slate-500"
+              }`}
+            >
+              <ClipboardCheck className="w-5 h-5" />
+              My Sites
+            </button>
+          )}
           <button
             onClick={() => setTab("alerts")}
-            className={`py-3 flex items-center justify-center gap-1 ${tab === "alerts" ? "text-indigo-400" : "text-slate-400"}`}
+            className={`flex-1 py-3.5 flex flex-col items-center gap-1 ${
+              tab === "alerts" ? "text-indigo-600 bg-indigo-50/50" : "text-slate-500"
+            }`}
           >
-            <Bell className="w-3.5 h-3.5" /> Alerts ({alerts.length})
+            <Bell className="w-5 h-5" />
+            Alerts {alerts.length > 0 ? `(${alerts.length})` : ""}
           </button>
         </nav>
       </div>
 
-      {/* M4: e-POD Capture Modal */}
+      {/* Simple 3-Check Site Ready Confirmation Modal */}
+      {readyOrder && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div>
+              <h3 className="text-lg font-black text-slate-900">Confirm Site Ready</h3>
+              <p className="text-sm text-slate-500 mt-0.5">{readyOrder.site.name}</p>
+            </div>
+            <div className="space-y-2.5">
+              {[
+                { key: "pumpReady", label: "Pump is set up (or not needed)" },
+                { key: "accessClear", label: "Road is clear for concrete truck" },
+                { key: "labourPresent", label: "Pouring workers are at site" },
+              ].map((chk) => {
+                const checked = (readyChecks as any)[chk.key];
+                return (
+                  <button
+                    key={chk.key}
+                    type="button"
+                    onClick={() => setReadyChecks({ ...readyChecks, [chk.key]: !checked })}
+                    className={`w-full p-4 rounded-2xl border-2 text-left flex items-center gap-3 font-bold text-sm transition ${
+                      checked
+                        ? "bg-emerald-50 border-emerald-500 text-emerald-950"
+                        : "bg-slate-50 border-slate-200 text-slate-600"
+                    }`}
+                  >
+                    <div
+                      className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+                        checked ? "bg-emerald-600 text-white" : "bg-white border-2 border-slate-300"
+                      }`}
+                    >
+                      {checked && <Check className="w-4 h-4" />}
+                    </div>
+                    {chk.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 pt-2">
+              <button
+                onClick={() => setReadyOrder(null)}
+                className="py-3.5 rounded-2xl bg-slate-100 text-slate-700 font-bold text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                disabled={busy}
+                onClick={async () => {
+                  const ok = await sendAction(
+                    `/api/orders/${readyOrder.id}/site-status`,
+                    { siteStatus: "READY", checks: readyChecks },
+                    `${readyOrder.site.name} marked Site Ready!`
+                  );
+                  if (ok) setReadyOrder(null);
+                }}
+                className="py-3.5 rounded-2xl bg-emerald-600 text-white font-extrabold text-sm shadow"
+              >
+                Confirm Ready
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* One-Tap Site Hold Reason Modal */}
+      {holdOrder && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div>
+              <h3 className="text-lg font-black text-red-700">Put Site On Hold</h3>
+              <p className="text-sm text-slate-500 mt-0.5">
+                Tap why {holdOrder.site.name} needs to pause:
+              </p>
+            </div>
+            <div className="space-y-2">
+              {HOLD_REASONS.map((r) => (
+                <button
+                  key={r.value}
+                  disabled={busy}
+                  onClick={async () => {
+                    const ok = await sendAction(
+                      `/api/orders/${holdOrder.id}/site-status`,
+                      { siteStatus: "HOLD", reason: r.value },
+                      `${holdOrder.site.name} put On Hold (${r.label})`
+                    );
+                    if (ok) setHoldOrder(null);
+                  }}
+                  className="w-full p-4 rounded-2xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-900 font-extrabold text-base text-left"
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={() => setHoldOrder(null)}
+              className="w-full py-3 rounded-2xl bg-slate-100 text-slate-700 font-bold text-sm"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Big-Button Delivery Slip (e-POD) Modal */}
       {epodLoad && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 space-y-3 text-slate-100">
-            <h3 className="font-extrabold text-base flex items-center gap-2">
-              <CheckCircle2 className="w-5 h-5 text-emerald-400" /> Capture e-POD ({epodLoad.loadNo})
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <h3 className="font-black text-xl text-slate-900 flex items-center gap-2">
+              <CheckCircle2 className="w-6 h-6 text-emerald-600" /> Delivery Slip
             </h3>
-            <div className="space-y-2 text-xs">
+
+            <div className="space-y-3.5">
               <div>
-                <label className="block text-slate-400 mb-1">Received Qty (m³)</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                  Concrete Delivered (m³)
+                </label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEpodForm((f) => ({ ...f, receivedQtyM3: Math.max(0.5, Number((f.receivedQtyM3 - 0.5).toFixed(1))) }))
+                    }
+                    className="w-12 h-12 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center font-bold text-slate-800"
+                  >
+                    <Minus className="w-5 h-5" />
+                  </button>
+                  <input
+                    type="number"
+                    step="0.5"
+                    value={epodForm.receivedQtyM3}
+                    onChange={(e) => setEpodForm({ ...epodForm, receivedQtyM3: Number(e.target.value) })}
+                    className="flex-1 h-12 rounded-xl border border-slate-300 text-center text-xl font-black text-slate-900"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEpodForm((f) => ({ ...f, receivedQtyM3: Number((f.receivedQtyM3 + 0.5).toFixed(1)) }))
+                    }
+                    className="w-12 h-12 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center font-bold text-slate-800"
+                  >
+                    <Plus className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  Customer OTP Code {epodLoad.deliveryOtpPlain ? `(Demo: ${epodLoad.deliveryOtpPlain})` : ""}
+                </label>
                 <input
-                  type="number"
-                  step="0.5"
-                  value={epodForm.receivedQtyM3}
-                  onChange={(e) => setEpodForm({ ...epodForm, receivedQtyM3: Number(e.target.value) })}
-                  className="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2"
+                  type="text"
+                  inputMode="numeric"
+                  value={epodForm.otp}
+                  onChange={(e) => setEpodForm({ ...epodForm, otp: e.target.value })}
+                  placeholder="Enter 4-digit OTP"
+                  className="w-full rounded-xl border-2 border-indigo-300 px-4 py-3 font-mono text-2xl font-black text-center tracking-[0.35em] text-slate-900"
                 />
               </div>
+
               <div>
-                <label className="block text-slate-400 mb-1">Receiver Name</label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Site Receiver Name</label>
                 <input
                   type="text"
                   value={epodForm.receiverName}
                   onChange={(e) => setEpodForm({ ...epodForm, receiverName: e.target.value })}
-                  className="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-400 mb-1">
-                  Delivery OTP {epodLoad.deliveryOtpPlain ? `(Demo: ${epodLoad.deliveryOtpPlain})` : ""}
-                </label>
-                <input
-                  type="text"
-                  value={epodForm.otp}
-                  onChange={(e) => setEpodForm({ ...epodForm, otp: e.target.value })}
-                  placeholder="4-digit OTP"
-                  className="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 font-mono text-base tracking-widest"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-400 mb-1">Slump (mm, optional)</label>
-                <input
-                  type="number"
-                  value={epodForm.slumpMm}
-                  onChange={(e) => setEpodForm({ ...epodForm, slumpMm: e.target.value })}
-                  className="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2"
+                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-base font-semibold text-slate-900"
                 />
               </div>
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button onClick={() => setEpodLoad(null)} className="px-3 py-2 text-xs text-slate-400">
+
+            <div className="grid grid-cols-2 gap-2.5 pt-2">
+              <button
+                onClick={() => setEpodLoad(null)}
+                className="py-3.5 rounded-2xl bg-slate-100 text-slate-700 font-bold text-sm"
+              >
                 Cancel
               </button>
               <button
+                disabled={busy}
                 onClick={async () => {
-                  await sendAction(`/api/loads/${epodLoad.id}/epod`, {
-                    receivedQtyM3: epodForm.receivedQtyM3,
-                    receiverName: epodForm.receiverName,
-                    otp: epodForm.otp,
-                    slumpMm: epodForm.slumpMm ? Number(epodForm.slumpMm) : null,
-                  });
-                  setEpodLoad(null);
+                  const ok = await sendAction(
+                    `/api/loads/${epodLoad.id}/epod`,
+                    {
+                      receivedQtyM3: epodForm.receivedQtyM3,
+                      receiverName: epodForm.receiverName,
+                      otp: epodForm.otp,
+                      slumpMm: epodForm.slumpMm ? Number(epodForm.slumpMm) : null,
+                    },
+                    "Delivery Slip Confirmed!"
+                  );
+                  if (ok) setEpodLoad(null);
                 }}
-                className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold"
+                className="py-3.5 rounded-2xl bg-emerald-600 text-white text-base font-extrabold shadow"
               >
-                Submit e-POD
+                Confirm Delivery
               </button>
             </div>
           </div>
