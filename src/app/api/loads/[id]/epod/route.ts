@@ -49,6 +49,12 @@ export async function POST(
   const slumpMm = body.slumpMm != null && body.slumpMm !== "" ? Number(body.slumpMm) : null;
 
   if (!receiverName) return jsonError("Receiver name is required.");
+  if (!Number.isFinite(receivedQtyM3) || receivedQtyM3 <= 0) {
+    return jsonError("Received quantity must be greater than 0.", 400);
+  }
+  if (slumpMm !== null && (!Number.isFinite(slumpMm) || slumpMm < 0 || slumpMm > 300)) {
+    return jsonError("Slump measurement must be between 0 and 300 mm.", 400);
+  }
 
   let otpVerified = false;
   if (otp) {

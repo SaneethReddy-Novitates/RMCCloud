@@ -805,6 +805,8 @@ export default function MobilePwaPage() {
                 </label>
                 <input
                   type="number"
+                  min={0}
+                  max={300}
                   inputMode="numeric"
                   placeholder="Leave blank if not measured"
                   value={epodForm.slumpMm}
