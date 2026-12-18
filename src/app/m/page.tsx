@@ -204,9 +204,13 @@ export default function MobilePwaPage() {
   const isOnlyField = roles.includes("FIELD_OFFICER") && !roles.some((r) => ["DRIVER", "ADMIN", "DISPATCHER", "PLANT_MANAGER"].includes(r));
   const canOpenPortal = roles.some((r) => ["ADMIN", "DISPATCHER", "BATCHING_OPERATOR", "PLANT_MANAGER", "QC", "MD", "PLANT_STORES"].includes(r));
 
-  const activeTrip = loads.find((l) =>
-    ["BATCHED", "IN_TRANSIT", "AT_SITE", "POURING", "POURED", "DELIVERED"].includes(l.status)
-  );
+  const activeTrip =
+    (isOnlyField
+      ? loads.find((l) => ["AT_SITE", "POURING", "POURED"].includes(l.status))
+      : undefined) ??
+    loads.find((l) =>
+      ["BATCHED", "IN_TRANSIT", "AT_SITE", "POURING", "POURED", "DELIVERED"].includes(l.status)
+    );
   const currentStepIdx = activeTrip ? TRIP_STEPS.findIndex((s) => s.key === activeTrip.status) : -1;
 
   return (
@@ -407,24 +411,34 @@ export default function MobilePwaPage() {
 
                   {/* ONE GIANT NEXT-STEP THUMB BUTTON */}
                   <div className="pt-1">
-                    {activeTrip.status === "BATCHED" && (
-                      <button
-                        disabled={busy}
-                        onClick={() => sendAction(`/api/loads/${activeTrip.id}/stage`, { stage: "LEFT_PLANT" }, "Marked: Left Plant")}
-                        className="w-full min-h-[68px] py-4 px-5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-black text-xl shadow-lg flex items-center justify-center gap-2.5 disabled:opacity-50"
-                      >
-                        <Truck className="w-6 h-6" /> {t.leftPlant}
-                      </button>
-                    )}
-                    {activeTrip.status === "IN_TRANSIT" && (
-                      <button
-                        disabled={busy}
-                        onClick={() => sendAction(`/api/loads/${activeTrip.id}/stage`, { stage: "REACHED_SITE" }, "Marked: Reached Site")}
-                        className="w-full min-h-[68px] py-4 px-5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-black text-xl shadow-lg flex items-center justify-center gap-2.5 disabled:opacity-50"
-                      >
-                        <MapPin className="w-6 h-6" /> {t.reachedSite}
-                      </button>
-                    )}
+                    {activeTrip.status === "BATCHED" &&
+                      (isOnlyField ? (
+                        <div className="rounded-2xl bg-slate-100 border border-slate-200 p-4 text-center text-sm font-bold text-slate-600">
+                          Load batched at plant — waiting for driver to depart.
+                        </div>
+                      ) : (
+                        <button
+                          disabled={busy}
+                          onClick={() => sendAction(`/api/loads/${activeTrip.id}/stage`, { stage: "LEFT_PLANT" }, "Marked: Left Plant")}
+                          className="w-full min-h-[68px] py-4 px-5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-black text-xl shadow-lg flex items-center justify-center gap-2.5 disabled:opacity-50"
+                        >
+                          <Truck className="w-6 h-6" /> {t.leftPlant}
+                        </button>
+                      ))}
+                    {activeTrip.status === "IN_TRANSIT" &&
+                      (isOnlyField ? (
+                        <div className="rounded-2xl bg-indigo-50 border border-indigo-200 p-4 text-center text-sm font-bold text-indigo-800">
+                          Truck is on the way — pour controls will appear once it reaches site.
+                        </div>
+                      ) : (
+                        <button
+                          disabled={busy}
+                          onClick={() => sendAction(`/api/loads/${activeTrip.id}/stage`, { stage: "REACHED_SITE" }, "Marked: Reached Site")}
+                          className="w-full min-h-[68px] py-4 px-5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-black text-xl shadow-lg flex items-center justify-center gap-2.5 disabled:opacity-50"
+                        >
+                          <MapPin className="w-6 h-6" /> {t.reachedSite}
+                        </button>
+                      ))}
                     {activeTrip.status === "AT_SITE" && (
                       <button
                         disabled={busy}
@@ -461,15 +475,20 @@ export default function MobilePwaPage() {
                         <ClipboardCheck className="w-6 h-6" /> {t.captureEpod}
                       </button>
                     )}
-                    {activeTrip.status === "DELIVERED" && (
-                      <button
-                        disabled={busy}
-                        onClick={() => sendAction(`/api/loads/${activeTrip.id}/stage`, { stage: "BACK_AT_PLANT" }, "Trip complete — back at plant!")}
-                        className="w-full min-h-[68px] py-4 px-5 rounded-2xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white font-black text-xl shadow-lg flex items-center justify-center gap-2.5 disabled:opacity-50"
-                      >
-                        <Truck className="w-6 h-6" /> {t.backAtPlant}
-                      </button>
-                    )}
+                    {activeTrip.status === "DELIVERED" &&
+                      (isOnlyField ? (
+                        <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-center text-sm font-bold text-emerald-800">
+                          Delivery slip confirmed — waiting for driver to return to plant.
+                        </div>
+                      ) : (
+                        <button
+                          disabled={busy}
+                          onClick={() => sendAction(`/api/loads/${activeTrip.id}/stage`, { stage: "BACK_AT_PLANT" }, "Trip complete — back at plant!")}
+                          className="w-full min-h-[68px] py-4 px-5 rounded-2xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white font-black text-xl shadow-lg flex items-center justify-center gap-2.5 disabled:opacity-50"
+                        >
+                          <Truck className="w-6 h-6" /> {t.backAtPlant}
+                        </button>
+                      ))}
                   </div>
                 </div>
               )}
