@@ -725,7 +725,10 @@ export default function MobilePwaPage() {
                   <button
                     type="button"
                     onClick={() =>
-                      setEpodForm((f) => ({ ...f, receivedQtyM3: Math.max(0.5, Number((f.receivedQtyM3 - 0.5).toFixed(1))) }))
+                      setEpodForm((f) => ({
+                        ...f,
+                        receivedQtyM3: Math.max(0.5, Math.round((f.receivedQtyM3 - 0.5) * 100) / 100),
+                      }))
                     }
                     className="w-12 h-12 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center font-bold text-slate-800"
                   >
@@ -741,7 +744,10 @@ export default function MobilePwaPage() {
                   <button
                     type="button"
                     onClick={() =>
-                      setEpodForm((f) => ({ ...f, receivedQtyM3: Number((f.receivedQtyM3 + 0.5).toFixed(1)) }))
+                      setEpodForm((f) => ({
+                        ...f,
+                        receivedQtyM3: Math.round((f.receivedQtyM3 + 0.5) * 100) / 100,
+                      }))
                     }
                     className="w-12 h-12 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center font-bold text-slate-800"
                   >

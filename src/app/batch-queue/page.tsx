@@ -317,7 +317,7 @@ export default function BatchQueuePage() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setBatchedQty((q) => Math.max(0.5, Number((q - 0.5).toFixed(1))))}
+                  onClick={() => setBatchedQty((q) => Math.max(0.5, Math.round((q - 0.5) * 100) / 100))}
                   className="w-12 h-12 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-800"
                 >
                   <Minus className="w-5 h-5" />
@@ -331,7 +331,7 @@ export default function BatchQueuePage() {
                 />
                 <button
                   type="button"
-                  onClick={() => setBatchedQty((q) => Number((q + 0.5).toFixed(1)))}
+                  onClick={() => setBatchedQty((q) => Math.round((q + 0.5) * 100) / 100)}
                   className="w-12 h-12 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-800"
                 >
                   <Plus className="w-5 h-5" />
