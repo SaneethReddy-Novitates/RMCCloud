@@ -58,6 +58,7 @@ export default function MobilePwaPage() {
   const [lang, setLang] = useState<"EN" | "TE" | "HI">("EN");
   const initAppliedRef = useRef(false);
   const flushingRef = useRef(false);
+  const pendingFlushRef = useRef(false);
   const [online, setOnline] = useState(true);
   const [queue, setQueue] = useState<OfflineAction[]>([]);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -114,7 +115,11 @@ export default function MobilePwaPage() {
   const flushQueue = useCallback(
     async (explicitKey?: string | null) => {
       const key = explicitKey ?? queueKey;
-      if (!key || flushingRef.current) return;
+      if (!key) return;
+      if (flushingRef.current) {
+        pendingFlushRef.current = true;
+        return;
+      }
       const raw = localStorage.getItem(key);
       if (!raw) return;
       const pending: OfflineAction[] = JSON.parse(raw);
@@ -158,6 +163,10 @@ export default function MobilePwaPage() {
         }
       } finally {
         flushingRef.current = false;
+        if (pendingFlushRef.current) {
+          pendingFlushRef.current = false;
+          void flushQueue(key);
+        }
       }
     },
     [loadData, queueKey]
