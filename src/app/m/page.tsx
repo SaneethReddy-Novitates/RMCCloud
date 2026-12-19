@@ -82,6 +82,7 @@ export default function MobilePwaPage() {
   const [holdOrder, setHoldOrder] = useState<any>(null);
 
   const t = MOBILE_UI_LABELS[lang];
+  const queueKey = user?.id ? `${QUEUE_KEY}:${user.id}` : null;
 
   const loadData = useCallback(async () => {
     try {
@@ -109,38 +110,60 @@ export default function MobilePwaPage() {
     } catch {}
   }, []);
 
-  const flushQueue = useCallback(async () => {
-    const raw = localStorage.getItem(QUEUE_KEY);
-    if (!raw) return;
-    const pending: OfflineAction[] = JSON.parse(raw);
-    if (pending.length === 0) return;
+  const flushQueue = useCallback(
+    async (explicitKey?: string | null) => {
+      const key = explicitKey ?? queueKey;
+      if (!key) return;
+      const raw = localStorage.getItem(key);
+      if (!raw) return;
+      const pending: OfflineAction[] = JSON.parse(raw);
+      if (pending.length === 0) return;
 
-    const remaining: OfflineAction[] = [];
-    for (const item of pending) {
-      try {
-        const res = await fetch(item.url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...item.body, clientEventId: item.clientEventId }),
-        });
-        if (!res.ok) {
-          const j = await res.json().catch(() => ({}));
-          setMsg({ type: "err", text: j.error ?? "Status changed on server while offline." });
+      const remaining: OfflineAction[] = [];
+      let hadError = false;
+      for (const item of pending) {
+        try {
+          const res = await fetch(item.url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...item.body, clientEventId: item.clientEventId }),
+          });
+          if (!res.ok) {
+            hadError = true;
+            const j = await res.json().catch(() => ({}));
+            setMsg({ type: "err", text: j.error ?? "Status changed on server while offline." });
+          }
+        } catch {
+          remaining.push(item);
         }
-      } catch {
-        remaining.push(item);
       }
+      localStorage.setItem(key, JSON.stringify(remaining));
+      setQueue(remaining);
+      if (remaining.length < pending.length) {
+        if (!hadError) {
+          const syncedCount = pending.length - remaining.length;
+          setMsg({
+            type: "ok",
+            text: `Synced ${syncedCount} offline ${syncedCount === 1 ? "action" : "actions"}!`,
+          });
+        }
+        loadData();
+      }
+    },
+    [loadData, queueKey]
+  );
+
+  useEffect(() => {
+    if (!queueKey) {
+      setQueue([]);
+      return;
     }
-    localStorage.setItem(QUEUE_KEY, JSON.stringify(remaining));
-    setQueue(remaining);
-    if (remaining.length < pending.length) loadData();
-  }, [loadData]);
+    const saved = localStorage.getItem(queueKey);
+    setQueue(saved ? JSON.parse(saved) : []);
+  }, [queueKey]);
 
   useEffect(() => {
     setOnline(navigator.onLine);
-    const saved = localStorage.getItem(QUEUE_KEY);
-    if (saved) setQueue(JSON.parse(saved));
-
     const onOnline = () => {
       setOnline(true);
       flushQueue();
@@ -159,7 +182,7 @@ export default function MobilePwaPage() {
     const clientEventId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     if (!online) {
       const next = [...queue, { clientEventId, url, body, createdAt: new Date().toISOString() }];
-      localStorage.setItem(QUEUE_KEY, JSON.stringify(next));
+      if (queueKey) localStorage.setItem(queueKey, JSON.stringify(next));
       setQueue(next);
       setMsg({ type: "ok", text: "Saved offline. It will send automatically when internet returns." });
       return true;
@@ -187,7 +210,7 @@ export default function MobilePwaPage() {
     } catch {
       setBusy(false);
       const next = [...queue, { clientEventId, url, body, createdAt: new Date().toISOString() }];
-      localStorage.setItem(QUEUE_KEY, JSON.stringify(next));
+      if (queueKey) localStorage.setItem(queueKey, JSON.stringify(next));
       setQueue(next);
       setMsg({ type: "ok", text: "No internet — saved on phone. Will send automatically." });
       return true;
@@ -241,7 +264,11 @@ export default function MobilePwaPage() {
 
             <div className="flex items-center gap-1.5">
               <button
-                onClick={() => setOnline(!online)}
+                onClick={() => {
+                  const nextOnline = !online;
+                  setOnline(nextOnline);
+                  if (nextOnline) flushQueue();
+                }}
                 title="Tap to test offline mode"
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-bold border ${
                   queue.length > 0

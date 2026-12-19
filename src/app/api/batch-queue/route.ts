@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
-import { jsonOk, requireSession } from "@/lib/api";
-import { getPlantScopeFilter } from "@/lib/auth/rbac";
+import { jsonError, jsonOk, requireSession } from "@/lib/api";
+import { canAccessPlant, getPlantScopeFilter } from "@/lib/auth/rbac";
 
 export async function GET(req: NextRequest) {
   const auth = await requireSession();
@@ -10,6 +10,9 @@ export async function GET(req: NextRequest) {
 
   const { searchParams } = new URL(req.url);
   const plantId = searchParams.get("plantId");
+  if (plantId && !canAccessPlant(user, plantId)) {
+    return jsonError("Forbidden for this plant", 403);
+  }
   const plantFilter = getPlantScopeFilter(user);
 
   const loads = await prisma.load.findMany({

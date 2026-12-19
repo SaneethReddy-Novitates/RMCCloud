@@ -20,6 +20,7 @@ export function formatRoles(roles: string[]): string {
 
 export const LOAD_STATUS_LABELS: Record<string, string> = {
   PLANNED: "Scheduled",
+  QUEUED: "Ready to Batch",
   BATCHED: "Batched at Plant",
   IN_TRANSIT: "On the Way",
   AT_SITE: "Reached Site",
@@ -37,6 +38,7 @@ export function formatLoadStatus(status: string): string {
 }
 
 export const SITE_STATUS_LABELS: Record<string, string> = {
+  UNKNOWN: "Waiting Check",
   UNCONFIRMED: "Waiting Check",
   READY: "Site Ready",
   HOLD: "Site On Hold",
@@ -53,6 +55,7 @@ export const HOLD_REASON_LABELS: Record<string, string> = {
   ACCESS_BLOCKED: "Road / access blocked",
   CUSTOMER_REQUEST: "Customer asked to pause",
   RAIN_WEATHER: "Rain / bad weather",
+  OTHER: "Other reason",
 };
 
 export function formatHoldReason(reason?: string | null): string {
