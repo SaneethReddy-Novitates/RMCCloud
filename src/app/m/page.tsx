@@ -57,6 +57,7 @@ export default function MobilePwaPage() {
   const [tab, setTab] = useState<"trip" | "field" | "alerts">("trip");
   const [lang, setLang] = useState<"EN" | "TE" | "HI">("EN");
   const initAppliedRef = useRef(false);
+  const flushingRef = useRef(false);
   const [online, setOnline] = useState(true);
   const [queue, setQueue] = useState<OfflineAction[]>([]);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -113,41 +114,50 @@ export default function MobilePwaPage() {
   const flushQueue = useCallback(
     async (explicitKey?: string | null) => {
       const key = explicitKey ?? queueKey;
-      if (!key) return;
+      if (!key || flushingRef.current) return;
       const raw = localStorage.getItem(key);
       if (!raw) return;
       const pending: OfflineAction[] = JSON.parse(raw);
       if (pending.length === 0) return;
 
-      const remaining: OfflineAction[] = [];
-      let hadError = false;
-      for (const item of pending) {
-        try {
-          const res = await fetch(item.url, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ ...item.body, clientEventId: item.clientEventId }),
-          });
-          if (!res.ok) {
-            hadError = true;
-            const j = await res.json().catch(() => ({}));
-            setMsg({ type: "err", text: j.error ?? "Status changed on server while offline." });
+      flushingRef.current = true;
+      try {
+        const processedIds = new Set<string>();
+        let hadError = false;
+        for (const item of pending) {
+          try {
+            const res = await fetch(item.url, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ ...item.body, clientEventId: item.clientEventId }),
+            });
+            processedIds.add(item.clientEventId);
+            if (!res.ok) {
+              hadError = true;
+              const j = await res.json().catch(() => ({}));
+              setMsg({ type: "err", text: j.error ?? "Status changed on server while offline." });
+            }
+          } catch {
+            // Leave unprocessed in storage for the next retry
           }
-        } catch {
-          remaining.push(item);
         }
-      }
-      localStorage.setItem(key, JSON.stringify(remaining));
-      setQueue(remaining);
-      if (remaining.length < pending.length) {
-        if (!hadError) {
-          const syncedCount = pending.length - remaining.length;
-          setMsg({
-            type: "ok",
-            text: `Synced ${syncedCount} offline ${syncedCount === 1 ? "action" : "actions"}!`,
-          });
+        const latestRaw = localStorage.getItem(key);
+        const latest: OfflineAction[] = latestRaw ? JSON.parse(latestRaw) : [];
+        const remaining = latest.filter((item) => !processedIds.has(item.clientEventId));
+        localStorage.setItem(key, JSON.stringify(remaining));
+        setQueue(remaining);
+        if (processedIds.size > 0) {
+          if (!hadError) {
+            const syncedCount = processedIds.size;
+            setMsg({
+              type: "ok",
+              text: `Synced ${syncedCount} offline ${syncedCount === 1 ? "action" : "actions"}!`,
+            });
+          }
+          loadData();
         }
-        loadData();
+      } finally {
+        flushingRef.current = false;
       }
     },
     [loadData, queueKey]
@@ -178,12 +188,22 @@ export default function MobilePwaPage() {
     };
   }, [loadData, flushQueue]);
 
+  function enqueueOfflineAction(action: OfflineAction) {
+    if (!queueKey) {
+      setQueue((prev) => [...prev, action]);
+      return;
+    }
+    const existingRaw = localStorage.getItem(queueKey);
+    const existing: OfflineAction[] = existingRaw ? JSON.parse(existingRaw) : [];
+    const next = [...existing, action];
+    localStorage.setItem(queueKey, JSON.stringify(next));
+    setQueue(next);
+  }
+
   async function sendAction(url: string, body: Record<string, unknown>, successText = "Done! Updated.") {
     const clientEventId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     if (!online) {
-      const next = [...queue, { clientEventId, url, body, createdAt: new Date().toISOString() }];
-      if (queueKey) localStorage.setItem(queueKey, JSON.stringify(next));
-      setQueue(next);
+      enqueueOfflineAction({ clientEventId, url, body, createdAt: new Date().toISOString() });
       setMsg({ type: "ok", text: "Saved offline. It will send automatically when internet returns." });
       return true;
     }
@@ -209,9 +229,7 @@ export default function MobilePwaPage() {
       return true;
     } catch {
       setBusy(false);
-      const next = [...queue, { clientEventId, url, body, createdAt: new Date().toISOString() }];
-      if (queueKey) localStorage.setItem(queueKey, JSON.stringify(next));
-      setQueue(next);
+      enqueueOfflineAction({ clientEventId, url, body, createdAt: new Date().toISOString() });
       setMsg({ type: "ok", text: "No internet — saved on phone. Will send automatically." });
       return true;
     }
