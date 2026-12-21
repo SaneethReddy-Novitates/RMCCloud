@@ -1,0 +1,844 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Language {
+  EN
+  TE
+  HI
+}
+
+enum Role {
+  ADMIN
+  DISPATCHER
+  BATCHING_OPERATOR
+  DRIVER
+  FIELD_OFFICER
+  PLANT_MANAGER
+  PLANT_STORES
+  QC
+  MD
+}
+
+enum MaterialUnit {
+  KG
+  TONNE
+  LITRE
+}
+
+enum MixDesignStatus {
+  DRAFT
+  APPROVED
+  SUPERSEDED
+}
+
+enum VehicleType {
+  TRANSIT_MIXER
+  PUMP
+}
+
+enum VehicleStatus {
+  AVAILABLE
+  MAINTENANCE
+  INACTIVE
+}
+
+enum OrderStatus {
+  SCHEDULED
+  IN_PROGRESS
+  ON_HOLD
+  COMPLETED
+  SHORT_CLOSED
+  CANCELLED
+}
+
+enum SiteStatus {
+  UNKNOWN
+  READY
+  HOLD
+}
+
+enum FeasibilityStatus {
+  FEASIBLE
+  WARNING
+}
+
+enum LoadStatus {
+  PLANNED
+  QUEUED
+  BATCHED
+  IN_TRANSIT
+  AT_SITE
+  POURING
+  POURED
+  DELIVERED
+  RETURNED
+  DIVERTED
+  REJECTED
+  CANCELLED
+}
+
+enum AgeState {
+  GREEN
+  AMBER
+  RED
+  EXPIRED
+}
+
+enum EventSource {
+  AUTOMATIC
+  TAP
+  SYSTEM
+}
+
+enum RejectionType {
+  REJECTED
+  DIVERTED
+  PART_RETURNED
+}
+
+enum ResponsibleParty {
+  PLANT
+  TRANSPORT
+  CUSTOMER_SITE
+  UNKNOWN
+}
+
+enum StockMovementType {
+  OPENING
+  RECEIPT
+  BATCH
+  ADJUSTMENT
+}
+
+enum StockCountStatus {
+  DRAFT
+  APPROVED
+}
+
+enum NotificationChannel {
+  PUSH
+  SMS
+  WHATSAPP
+  EMAIL
+  IN_APP
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  FAILED
+}
+
+enum SiteTokenPurpose {
+  SITE_READY
+  TRACK_TRUCK
+}
+
+model Company {
+  id               String    @id @default(cuid())
+  name             String
+  code             String    @unique
+  timeZone         String    @default("Asia/Kolkata")
+  settings         Json
+  baselines        Json      @default("{}")
+  lastReconciledAt DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  plants            Plant[]
+  users             User[]
+  customers         Customer[]
+  sites             Site[]
+  siteContacts      SiteContact[]
+  grades            Grade[]
+  materials         Material[]
+  plantMaterials    PlantMaterial[]
+  mixDesigns        MixDesign[]
+  vehicles          Vehicle[]
+  driverAssignments DriverAssignment[]
+  orders            Order[]
+  loads             Load[]
+  loadEvents        LoadEvent[]
+  epods             EPod[]
+  rejections        Rejection[]
+  truckLocations    TruckLocation[]
+  stockMovements    StockMovement[]
+  materialReceipts  MaterialReceipt[]
+  stockCounts       StockCount[]
+  notifications     Notification[]
+  notificationRules NotificationRule[]
+  auditEntries      AuditEntry[]
+  siteTokens        SiteToken[]
+  dailySequences    DailySequence[]
+  shortageLogs      ShortageAlertLog[]
+}
+
+model Plant {
+  id               String   @id @default(cuid())
+  companyId        String
+  code             String
+  name             String
+  lat              Float
+  lng              Float
+  geofenceRadiusM  Int      @default(150)
+  capacityM3PerHr  Float    @default(60)
+  address          String
+  isActive         Boolean  @default(true)
+  settingOverrides Json     @default("{}")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userPlants        UserPlant[]
+  plantMaterials    PlantMaterial[]
+  mixDesigns        MixDesign[]
+  vehicles          Vehicle[]
+  orders            Order[]
+  stockMovements    StockMovement[]
+  materialReceipts  MaterialReceipt[]
+  stockCounts       StockCount[]
+  notificationRules NotificationRule[]
+  dailySequences    DailySequence[]
+  shortageLogs      ShortageAlertLog[]
+
+  @@unique([companyId, code])
+  @@index([companyId])
+}
+
+model User {
+  id              String   @id @default(cuid())
+  companyId       String
+  name            String
+  mobile          String
+  language        Language @default(EN)
+  roles           Role[]
+  quietHoursStart String   @default("22:00")
+  quietHoursEnd   String   @default("05:00")
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userPlants        UserPlant[]
+  driverAssignments DriverAssignment[]
+  fieldOrders       Order[]            @relation("OrderFieldOfficer")
+  drivenLoads       Load[]             @relation("LoadDriver")
+  notifications     Notification[]
+  auditEntries      AuditEntry[]
+
+  @@unique([companyId, mobile])
+  @@index([companyId])
+}
+
+model UserPlant {
+  id      String @id @default(cuid())
+  userId  String
+  plantId String
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plant Plant @relation(fields: [plantId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, plantId])
+}
+
+model OtpCode {
+  id        String   @id @default(cuid())
+  mobile    String
+  codeHash  String
+  attempts  Int      @default(0)
+  expiresAt DateTime
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([mobile, createdAt])
+}
+
+model Customer {
+  id        String   @id @default(cuid())
+  companyId String
+  name      String
+  gstin     String?
+  phone     String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  sites   Site[]
+  orders  Order[]
+
+  @@index([companyId])
+}
+
+model Site {
+  id              String   @id @default(cuid())
+  companyId       String
+  customerId      String
+  name            String
+  address         String
+  lat             Float
+  lng             Float
+  geofenceRadiusM Int?
+  accessNotes     String?
+  defaultTravelMin Int     @default(25)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  company  Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  customer Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  contacts SiteContact[]
+  orders   Order[]
+
+  @@index([companyId])
+  @@index([customerId])
+}
+
+model SiteContact {
+  id               String   @id @default(cuid())
+  companyId        String
+  siteId           String
+  name             String
+  mobile           String
+  role             String   @default("Site Engineer")
+  receivesWhatsapp Boolean  @default(true)
+  createdAt        DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  site    Site    @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([siteId])
+}
+
+model Grade {
+  id                String   @id @default(cuid())
+  companyId         String
+  code              String
+  description       String
+  shelfLifeMin      Int?
+  amberMin          Int?
+  redMin            Int?
+  materialCostPerM3 Float    @default(0)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  mixDesigns MixDesign[]
+  orders     Order[]
+
+  @@unique([companyId, code])
+  @@index([companyId])
+}
+
+model Material {
+  id        String       @id @default(cuid())
+  companyId String
+  code      String
+  name      String
+  unit      MaterialUnit
+  category  String
+  isActive  Boolean      @default(true)
+  createdAt DateTime     @default(now())
+
+  company          Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  plantMaterials   PlantMaterial[]
+  mixDesignLines   MixDesignLine[]
+  stockMovements   StockMovement[]
+  materialReceipts MaterialReceipt[]
+  stockCountLines  StockCountLine[]
+  shortageLogs     ShortageAlertLog[]
+
+  @@unique([companyId, code])
+  @@index([companyId])
+}
+
+model PlantMaterial {
+  id                String   @id @default(cuid())
+  companyId         String
+  plantId           String
+  materialId        String
+  storageLocation   String
+  safetyBufferQty   Float    @default(0)
+  currentStockCache Float    @default(0)
+  updatedAt         DateTime @updatedAt
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  plant    Plant    @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  material Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([plantId, materialId])
+  @@index([companyId])
+}
+
+model MixDesign {
+  id           String          @id @default(cuid())
+  companyId    String
+  plantId      String
+  gradeId      String
+  version      Int             @default(1)
+  status       MixDesignStatus @default(DRAFT)
+  approvedById String?
+  approvedAt   DateTime?
+  createdAt    DateTime        @default(now())
+
+  company Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  plant   Plant           @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  grade   Grade           @relation(fields: [gradeId], references: [id], onDelete: Cascade)
+  lines   MixDesignLine[]
+
+  @@unique([plantId, gradeId, version])
+  @@index([companyId, plantId, gradeId, status])
+}
+
+model MixDesignLine {
+  id          String @id @default(cuid())
+  mixDesignId String
+  materialId  String
+  qtyPerM3    Float
+
+  mixDesign MixDesign @relation(fields: [mixDesignId], references: [id], onDelete: Cascade)
+  material  Material  @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([mixDesignId, materialId])
+}
+
+model Vehicle {
+  id           String        @id @default(cuid())
+  companyId    String
+  type         VehicleType
+  registration String
+  capacityM3   Float?
+  homePlantId  String
+  status       VehicleStatus @default(AVAILABLE)
+  isActive     Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  homePlant         Plant              @relation(fields: [homePlantId], references: [id])
+  driverAssignments DriverAssignment[]
+  pumpOrders        Order[]            @relation("OrderPump")
+  truckLoads        Load[]             @relation("LoadTruck")
+  locations         TruckLocation[]
+
+  @@unique([companyId, registration])
+  @@index([companyId])
+}
+
+model DriverAssignment {
+  id        String   @id @default(cuid())
+  companyId String
+  driverId  String
+  vehicleId String
+  shiftDate String
+  shiftName String   @default("DAY")
+  createdAt DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  driver  User    @relation(fields: [driverId], references: [id])
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id])
+
+  @@unique([vehicleId, shiftDate, shiftName])
+  @@index([companyId, shiftDate])
+}
+
+model DailySequence {
+  id        String @id @default(cuid())
+  companyId String
+  plantId   String
+  dateKey   String
+  lastSeq   Int    @default(0)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  plant   Plant   @relation(fields: [plantId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, plantId, dateKey])
+}
+
+model Order {
+  id                        String            @id @default(cuid())
+  companyId                 String
+  orderNo                   String
+  plantId                   String
+  customerId                String
+  siteId                    String
+  gradeId                   String
+  orderedQtyM3              Float
+  pourDate                  String
+  pourStartAt               DateTime
+  pourRateM3PerHr           Float
+  travelTimeMin             Int               @default(25)
+  pumpRequired              Boolean           @default(false)
+  pumpVehicleId             String?
+  fieldOfficerId            String
+  structure                 String?
+  instructions              String?
+  status                    OrderStatus       @default(SCHEDULED)
+  previousStatus            OrderStatus?
+  siteStatus                SiteStatus        @default(UNKNOWN)
+  siteReadyChecks           Json?
+  siteHoldReason            String?
+  siteHoldNotes             String?
+  siteStatusUpdatedById     String?
+  siteStatusUpdatedByName   String?
+  siteStatusUpdatedAt       DateTime?
+  feasibilityStatus         FeasibilityStatus @default(FEASIBLE)
+  feasibilityNeededMin      Int               @default(0)
+  feasibilityProceededAnyway Boolean          @default(false)
+  buildRmcRef               String?
+  closeReason               String?
+  escalationL1SentAt        DateTime?
+  escalationL2SentAt        DateTime?
+  createdAt                 DateTime          @default(now())
+  updatedAt                 DateTime          @updatedAt
+
+  company      Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  plant        Plant       @relation(fields: [plantId], references: [id])
+  customer     Customer    @relation(fields: [customerId], references: [id])
+  site         Site        @relation(fields: [siteId], references: [id])
+  grade        Grade       @relation(fields: [gradeId], references: [id])
+  pumpVehicle  Vehicle?    @relation("OrderPump", fields: [pumpVehicleId], references: [id])
+  fieldOfficer User        @relation("OrderFieldOfficer", fields: [fieldOfficerId], references: [id])
+  loads        Load[]
+  siteTokens   SiteToken[]
+
+  @@unique([companyId, orderNo])
+  @@index([companyId, pourDate])
+  @@index([companyId, plantId, status])
+}
+
+model Load {
+  id                    String     @id @default(cuid())
+  companyId             String
+  orderId               String
+  loadNo                String
+  sequenceNo            Int
+  plannedQtyM3          Float
+  batchedQtyM3          Float?
+  deliveredQtyM3        Float?
+  truckVehicleId        String?
+  driverId              String?
+  plannedBatchAt        DateTime
+  recommendedBatchAt    DateTime
+  status                LoadStatus @default(PLANNED)
+  batchTime             DateTime?
+  leftPlantAt           DateTime?
+  reachedSiteAt         DateTime?
+  pourStartedAt         DateTime?
+  pourEndedAt           DateTime?
+  deliveredAt           DateTime?
+  leftSiteAt            DateTime?
+  returnedAt            DateTime?
+  effectiveShelfLifeMin Int?
+  effectiveAmberMin     Int?
+  effectiveRedMin       Int?
+  ageState              AgeState   @default(GREEN)
+  ageFrozenAt           DateTime?
+  amberNotifiedAt       DateTime?
+  redNotifiedAt         DateTime?
+  expiredNotifiedAt     DateTime?
+  isAtRisk              Boolean    @default(false)
+  atRiskNotifiedAt      DateTime?
+  etaSlipNotifiedAt     DateTime?
+  predictedArrivalAt    DateTime?
+  predictedPourEndAt    DateTime?
+  liveEtaMin            Int?
+  waitingMin            Int?
+  billableWaitingMin    Int?
+  divertedFromOrderId   String?
+  retarderExtensionMin  Int        @default(0)
+  retarderApprovedById  String?
+  retarderApprovedAt    DateTime?
+  overrideReason        String?
+  expiredOutcome        String?
+  expiredOutcomeNote    String?
+  deliveryOtpHash       String?
+  deliveryOtpPlain      String?
+  locationUnavailable   Boolean    @default(false)
+  lastLat               Float?
+  lastLng               Float?
+  lastLocationAt        DateTime?
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+
+  company      Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  order        Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  truckVehicle Vehicle?        @relation("LoadTruck", fields: [truckVehicleId], references: [id])
+  driver       User?           @relation("LoadDriver", fields: [driverId], references: [id])
+  events       LoadEvent[]
+  epod         EPod?
+  rejections   Rejection[]
+  locations    TruckLocation[]
+
+  @@unique([companyId, loadNo])
+  @@index([companyId, orderId])
+  @@index([companyId, status])
+  @@index([companyId, driverId])
+}
+
+model LoadEvent {
+  id            String      @id @default(cuid())
+  companyId     String
+  loadId        String
+  eventType     String
+  occurredAt    DateTime
+  receivedAt    DateTime    @default(now())
+  source        EventSource
+  actorUserId   String?
+  actorName     String?
+  lat           Float?
+  lng           Float?
+  notes         String?
+  clockSkewFlag Boolean     @default(false)
+  clientEventId String?     @unique
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  load    Load    @relation(fields: [loadId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, loadId, occurredAt])
+}
+
+model EPod {
+  id            String   @id @default(cuid())
+  companyId     String
+  loadId        String   @unique
+  receivedQtyM3 Float
+  otpVerified   Boolean  @default(false)
+  signatureUrl  String?
+  photoUrl      String?
+  slumpMm       Int?
+  receiverName  String
+  capturedById  String
+  capturedAt    DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  load    Load    @relation(fields: [loadId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+}
+
+model Rejection {
+  id                String           @id @default(cuid())
+  companyId         String
+  loadId            String
+  type              RejectionType
+  concreteAgeMin    Int
+  quantityM3        Float
+  reason            String
+  responsibleParty  ResponsibleParty
+  notes             String?
+  photoUrl          String?
+  materialCostInr   Float            @default(0)
+  tripCostInr       Float            @default(0)
+  divertedToOrderId String?
+  recordedById      String
+  createdAt         DateTime         @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  load    Load    @relation(fields: [loadId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt])
+}
+
+model TruckLocation {
+  id         String   @id @default(cuid())
+  companyId  String
+  vehicleId  String
+  driverId   String
+  loadId     String?
+  recordedAt DateTime @default(now())
+  lat        Float
+  lng        Float
+  speedKmh   Float?
+  accuracyM  Float?
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  load    Load?   @relation(fields: [loadId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, loadId, recordedAt])
+  @@index([recordedAt])
+}
+
+model StockMovement {
+  id            String            @id @default(cuid())
+  companyId     String
+  plantId       String
+  materialId    String
+  qtyDelta      Float
+  type          StockMovementType
+  referenceType String?
+  referenceId   String?
+  notes         String?
+  createdById   String?
+  createdAt     DateTime          @default(now())
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  plant    Plant    @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  material Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, plantId, materialId, createdAt])
+}
+
+model MaterialReceipt {
+  id              String   @id @default(cuid())
+  companyId       String
+  plantId         String
+  materialId      String
+  supplier        String
+  vehicleNo       String
+  challanQty      Float
+  receivedQty     Float
+  challanPhotoUrl String?
+  recordedById    String
+  receivedAt      DateTime @default(now())
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  plant    Plant    @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  material Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, plantId, receivedAt])
+}
+
+model StockCount {
+  id           String           @id @default(cuid())
+  companyId    String
+  plantId      String
+  status       StockCountStatus @default(DRAFT)
+  startedById  String
+  approvedById String?
+  startedAt    DateTime         @default(now())
+  approvedAt   DateTime?
+
+  company Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  plant   Plant            @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  lines   StockCountLine[]
+
+  @@index([companyId, plantId, startedAt])
+}
+
+model StockCountLine {
+  id           String  @id @default(cuid())
+  stockCountId String
+  materialId   String
+  systemQty    Float
+  countedQty   Float?
+  varianceQty  Float?
+  variancePct  Float?
+  flagged      Boolean @default(false)
+
+  stockCount StockCount @relation(fields: [stockCountId], references: [id], onDelete: Cascade)
+  material   Material   @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([stockCountId, materialId])
+}
+
+model ShortageAlertLog {
+  id            String   @id @default(cuid())
+  companyId     String
+  plantId       String
+  materialId    String
+  dateKey       String
+  lastShortfall Float
+  updatedAt     DateTime @updatedAt
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  plant    Plant    @relation(fields: [plantId], references: [id], onDelete: Cascade)
+  material Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([plantId, materialId, dateKey])
+  @@index([companyId])
+}
+
+model Notification {
+  id              String              @id @default(cuid())
+  companyId       String
+  eventType       String
+  recipientUserId String?
+  recipientPhone  String?
+  recipientName   String?
+  channel         NotificationChannel
+  language        Language            @default(EN)
+  title           String
+  body            String
+  status          NotificationStatus  @default(QUEUED)
+  attempts        Int                 @default(0)
+  errorMessage    String?
+  isCritical      Boolean             @default(false)
+  readAt          DateTime?
+  sentAt          DateTime?
+  deliveredAt     DateTime?
+  smsFallbackSent Boolean             @default(false)
+  orderId         String?
+  loadId          String?
+  dedupeKey       String?             @unique
+  createdAt       DateTime            @default(now())
+
+  company       Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  recipientUser User?   @relation(fields: [recipientUserId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, recipientUserId, createdAt])
+  @@index([companyId, status, createdAt])
+}
+
+model NotificationRule {
+  id                  String                @id @default(cuid())
+  companyId           String
+  plantId             String?
+  eventType           String
+  recipientRoles      Role[]
+  includeSiteContacts Boolean               @default(false)
+  channels            NotificationChannel[]
+  isActive            Boolean               @default(true)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  plant   Plant?  @relation(fields: [plantId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, plantId, eventType])
+  @@index([companyId])
+}
+
+model AuditEntry {
+  id          String   @id @default(cuid())
+  companyId   String
+  actorUserId String?
+  actorLabel  String
+  action      String
+  entityType  String
+  entityId    String
+  oldValues   Json?
+  newValues   Json?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  actorUser User?   @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, entityType, entityId])
+  @@index([companyId, createdAt])
+}
+
+model SiteToken {
+  id        String           @id @default(cuid())
+  companyId String
+  orderId   String
+  purpose   SiteTokenPurpose
+  token     String           @unique
+  expiresAt DateTime
+  createdAt DateTime         @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, orderId])
+}

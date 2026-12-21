@@ -1,0 +1,9 @@
+{
+  "name": "RMC Cloud Field App",
+  "short_name": "RMC Cloud",
+  "start_url": "/m",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "description": "Ready-Mix Concrete dispatch, shelf-life control, and field operations"
+}
