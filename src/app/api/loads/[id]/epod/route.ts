@@ -176,6 +176,7 @@ export async function POST(
     actorUserId: user.id,
     orderId: load.orderId,
     loadId: load.id,
+    fieldOfficerId: load.order.fieldOfficerId,
     siteId: load.order.siteId,
     vars: {
       loadNo: load.loadNo,
