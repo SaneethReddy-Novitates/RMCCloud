@@ -19,7 +19,9 @@ export type NotificationEventType =
   | "BACK_AT_PLANT"
   | "STOCK_SHORTAGE"
   | "STOCK_VARIANCE"
-  | "SITE_READY_ESCALATION";
+  | "SITE_READY_ESCALATION"
+  | "STAGE_SLA_ESCALATION_L1"
+  | "STAGE_SLA_ESCALATION_L2";
 
 export const CRITICAL_EVENTS: NotificationEventType[] = [
   "LOAD_AMBER",
@@ -27,6 +29,8 @@ export const CRITICAL_EVENTS: NotificationEventType[] = [
   "LOAD_AT_RISK",
   "LOAD_EXPIRED",
   "SITE_READY_ESCALATION",
+  "STAGE_SLA_ESCALATION_L1",
+  "STAGE_SLA_ESCALATION_L2",
 ];
 
 interface TemplatePair {
@@ -104,6 +108,22 @@ const TEMPLATES: Record<Language, Record<string, TemplatePair>> = {
       title: "Delivery completed",
       body: "{loadNo} delivered {qty} m³ to {site}. Received by {receiver}.",
     },
+    POUR_STAGE: {
+      title: "{stageLabel}: {truck}",
+      body: "Truck {truck} ({loadNo}) marked {stageLabel} at {site}. Age {age} min.",
+    },
+    BACK_AT_PLANT: {
+      title: "Truck back at plant",
+      body: "Truck {truck} ({loadNo}) returned to {plant} and is available.",
+    },
+    STAGE_SLA_ESCALATION_L1: {
+      title: "L1 SLA Alert: {loadNo}",
+      body: "{loadNo} ({truck}, {site}) exceeded {stageLabel} SLA ({elapsedMin} min vs {slaMin} min SLA). Plant & Field Officer action needed.",
+    },
+    STAGE_SLA_ESCALATION_L2: {
+      title: "L2 MD Escalation: {loadNo}",
+      body: "URGENT: {loadNo} ({truck}, {site}) is {overdueMin} min past {stageLabel} SLA ({elapsedMin} min elapsed vs {slaMin} min SLA). Escalated to MD.",
+    },
   },
   TE: {
     SITE_READY: {
@@ -158,6 +178,22 @@ const TEMPLATES: Record<Language, Record<string, TemplatePair>> = {
       title: "సైట్ సిద్ధం కాలేదు",
       body: "{site} ఇంకా సిద్ధంగా లేదు; {orderNo} పోర్ సమయం {pourTime}.",
     },
+    POUR_STAGE: {
+      title: "{stageLabel}: {truck}",
+      body: "ట్రక్ {truck} ({loadNo}) {site} వద్ద {stageLabel}. వయస్సు {age} నిమి.",
+    },
+    BACK_AT_PLANT: {
+      title: "ట్రక్ ప్లాంట్‌కు తిరిగి వచ్చింది",
+      body: "ట్రక్ {truck} ({loadNo}) {plant} కు తిరిగి వచ్చింది.",
+    },
+    STAGE_SLA_ESCALATION_L1: {
+      title: "L1 SLA హెచ్చరిక: {loadNo}",
+      body: "{loadNo} ({truck}, {site}) {stageLabel} SLA ({slaMin} నిమి) దాటింది ({elapsedMin} నిమి). ప్లాంట్ & ఫీల్డ్ ఆఫీసర్ చర్య అవసరం.",
+    },
+    STAGE_SLA_ESCALATION_L2: {
+      title: "L2 MD ఎస్కలేషన్: {loadNo}",
+      body: "అత్యవసరం: {loadNo} ({truck}, {site}) {stageLabel} SLA కంటే {overdueMin} నిమి ఆలస్యం ({elapsedMin} నిమి). MD కు ఎస్కలేట్ చేయబడింది.",
+    },
   },
   HI: {
     SITE_READY: {
@@ -211,6 +247,22 @@ const TEMPLATES: Record<Language, Record<string, TemplatePair>> = {
     SITE_READY_ESCALATION: {
       title: "साइट तैयार नहीं",
       body: "{site} की पुष्टि नहीं हुई; {orderNo} का पोर समय {pourTime}।",
+    },
+    POUR_STAGE: {
+      title: "{stageLabel}: {truck}",
+      body: "ट्रक {truck} ({loadNo}) ने {site} पर {stageLabel} दर्ज किया। आयु {age} मिनट।",
+    },
+    BACK_AT_PLANT: {
+      title: "ट्रक प्लांट वापस पहुंचा",
+      body: "ट्रक {truck} ({loadNo}) {plant} वापस पहुंच गया है।",
+    },
+    STAGE_SLA_ESCALATION_L1: {
+      title: "L1 SLA अलर्ट: {loadNo}",
+      body: "{loadNo} ({truck}, {site}) ने {stageLabel} SLA ({slaMin} मिनट) पार किया ({elapsedMin} मिनट)। प्लांट और फील्ड ऑफिसर की कार्रवाई आवश्यक।",
+    },
+    STAGE_SLA_ESCALATION_L2: {
+      title: "L2 MD एस्केलेशन: {loadNo}",
+      body: "अत्यावश्यक: {loadNo} ({truck}, {site}) {stageLabel} SLA से {overdueMin} मिनट देर है ({elapsedMin} मिनट)। MD को एस्केलेट किया गया।",
     },
   },
 };

@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { computeConcreteAge, ACTIVE_CLOCK_LOAD_STATUSES } from "./lifecycles";
 import { evaluateAtRisk } from "./shelf-life";
 import { parseCompanySettings, resolvePlantSettings } from "./settings";
+import { evaluateStageSla, SLA_STAGE_KEYS } from "./sla";
 import { evaluateStockShortage } from "./stock";
 import { dispatchEventNotifications } from "@/lib/notifications/service";
 
@@ -243,6 +244,67 @@ export async function reconcileCompanyState(companyId: string, force = false) {
         overrideChannels: ["PUSH", "SMS", "IN_APP"],
         vars: { site: ord.site.name, orderNo: ord.orderNo, pourTime },
         dedupePrefix: `esc-l2:${ord.id}`,
+      });
+    }
+  }
+
+  // 3.5 Per-Stage SLA 2-Level Escalation (Level 1: Plant Officer & Field Officer, Level 2: MD)
+  const slaLoads = await prisma.load.findMany({
+    where: {
+      companyId,
+      status: { in: SLA_STAGE_KEYS },
+    },
+    include: {
+      order: { include: { site: true, plant: true } },
+      truckVehicle: { select: { registration: true } },
+    },
+  });
+
+  for (const load of slaLoads) {
+    const sla = evaluateStageSla({
+      load,
+      stageSlas: companySettings.stageSlas,
+      stageSlaL2GraceMin: companySettings.stageSlaL2GraceMin,
+      now,
+    });
+    if (!sla || sla.level === "OK") continue;
+
+    const vars = {
+      loadNo: load.loadNo,
+      truck: load.truckVehicle?.registration ?? "TM",
+      site: load.order.site.name,
+      stageLabel: sla.stageLabel,
+      elapsedMin: sla.elapsedMin,
+      slaMin: sla.slaMin,
+      overdueMin: sla.overdueMin,
+    };
+
+    // Level 1: Plant Officer (Plant Manager) & Field Officer
+    await dispatchEventNotifications({
+      companyId,
+      plantId: load.order.plantId,
+      eventType: "STAGE_SLA_ESCALATION_L1",
+      orderId: load.orderId,
+      loadId: load.id,
+      fieldOfficerId: load.order.fieldOfficerId,
+      overrideRoles: ["PLANT_MANAGER", "FIELD_OFFICER"],
+      overrideChannels: ["PUSH", "SMS", "IN_APP"],
+      vars,
+      dedupePrefix: `sla-l1:${load.id}:${load.status}`,
+    });
+
+    // Level 2: MD
+    if (sla.level === "LEVEL_2") {
+      await dispatchEventNotifications({
+        companyId,
+        plantId: load.order.plantId,
+        eventType: "STAGE_SLA_ESCALATION_L2",
+        orderId: load.orderId,
+        loadId: load.id,
+        overrideRoles: ["MD"],
+        overrideChannels: ["PUSH", "SMS", "IN_APP"],
+        vars,
+        dedupePrefix: `sla-l2:${load.id}:${load.status}`,
       });
     }
   }

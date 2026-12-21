@@ -34,6 +34,13 @@ import {
   SHELF_LIFE_VALIDATION_ERROR,
 } from "@/lib/domain/settings";
 import {
+  DEFAULT_STAGE_SLAS,
+  DEFAULT_STAGE_SLA_L2_GRACE_MIN,
+  evaluateStageSla,
+  getStageEnteredAt,
+  normalizeAndValidateStageSlas,
+} from "@/lib/domain/sla";
+import {
   evaluateAtRisk,
   rankDiversionCandidates,
   applyRetarderExtension,
@@ -690,5 +697,129 @@ describe("Full Branch & Edge Coverage — i18n Messages & UI Labels", () => {
     expect(formatHoldReason("PUMP_NOT_READY")).toBe("Pump not ready");
     expect(formatHoldReason("OTHER")).toBe("Other reason");
     expect(formatHoldReason("SOME_NEW_REASON")).toBe("SOME NEW REASON");
+  });
+
+  it("SLA engine covers all 6 stages, settings validation, OK/L1/L2 escalation thresholds & fallbacks", () => {
+    const base = new Date("2026-12-21T09:00:00Z");
+
+    // getStageEnteredAt covers every status & missing timestamp fallback
+    expect(getStageEnteredAt({ status: "BATCHED", batchTime: base })).toEqual(base);
+    expect(getStageEnteredAt({ status: "BATCHED" })).toBeNull();
+    expect(getStageEnteredAt({ status: "IN_TRANSIT", leftPlantAt: base })).toEqual(base);
+    expect(getStageEnteredAt({ status: "IN_TRANSIT", batchTime: base })).toEqual(base);
+    expect(getStageEnteredAt({ status: "IN_TRANSIT" })).toBeNull();
+    expect(getStageEnteredAt({ status: "AT_SITE", reachedSiteAt: base })).toEqual(base);
+    expect(getStageEnteredAt({ status: "AT_SITE" })).toBeNull();
+    expect(getStageEnteredAt({ status: "POURING", pourStartedAt: base })).toEqual(base);
+    expect(getStageEnteredAt({ status: "POURING" })).toBeNull();
+    expect(getStageEnteredAt({ status: "POURED", pourEndedAt: base })).toEqual(base);
+    expect(getStageEnteredAt({ status: "POURED" })).toBeNull();
+    expect(getStageEnteredAt({ status: "DELIVERED", deliveredAt: base })).toEqual(base);
+    expect(getStageEnteredAt({ status: "DELIVERED" })).toBeNull();
+    expect(getStageEnteredAt({ status: "PLANNED", batchTime: base })).toBeNull();
+
+    // normalizeAndValidateStageSlas
+    const def = normalizeAndValidateStageSlas({});
+    expect(def.ok).toBe(true);
+    if (def.ok) {
+      expect(def.stageSlas).toEqual(DEFAULT_STAGE_SLAS);
+      expect(def.stageSlaL2GraceMin).toBe(DEFAULT_STAGE_SLA_L2_GRACE_MIN);
+    }
+
+    const valid = normalizeAndValidateStageSlas({
+      stageSlas: { BATCHED: 10, IN_TRANSIT: 30 },
+      stageSlaL2GraceMin: 12,
+    });
+    expect(valid.ok).toBe(true);
+    if (valid.ok) {
+      expect(valid.stageSlas.BATCHED).toBe(10);
+      expect(valid.stageSlas.IN_TRANSIT).toBe(30);
+      expect(valid.stageSlaL2GraceMin).toBe(12);
+    }
+
+    expect(normalizeAndValidateStageSlas({ stageSlas: { BATCHED: 0 } }).ok).toBe(false);
+    expect(normalizeAndValidateStageSlas({ stageSlas: { IN_TRANSIT: 481 } }).ok).toBe(false);
+    expect(normalizeAndValidateStageSlas({ stageSlaL2GraceMin: 0 }).ok).toBe(false);
+    expect(normalizeAndValidateStageSlas({ stageSlaL2GraceMin: 241 }).ok).toBe(false);
+
+    // parseCompanySettings merges valid stageSlas and ignores invalid values
+    const parsed = parseCompanySettings({ stageSlas: { BATCHED: 12, AT_SITE: -5 } });
+    expect(parsed.stageSlas.BATCHED).toBe(12);
+    expect(parsed.stageSlas.AT_SITE).toBe(DEFAULT_STAGE_SLAS.AT_SITE);
+
+    // evaluateStageSla returns null for non-SLA stage or missing timestamp
+    expect(
+      evaluateStageSla({
+        load: { status: "PLANNED" },
+        stageSlas: DEFAULT_STAGE_SLAS,
+        stageSlaL2GraceMin: 15,
+        now: base,
+      })
+    ).toBeNull();
+    expect(
+      evaluateStageSla({
+        load: { status: "AT_SITE", reachedSiteAt: null },
+        stageSlas: DEFAULT_STAGE_SLAS,
+        stageSlaL2GraceMin: 15,
+        now: base,
+      })
+    ).toBeNull();
+
+    // OK (< slaMin), LEVEL_1 (>= slaMin, < slaMin + grace), LEVEL_2 (>= slaMin + grace)
+    const okRes = evaluateStageSla({
+      load: { status: "BATCHED", batchTime: base },
+      stageSlas: DEFAULT_STAGE_SLAS,
+      stageSlaL2GraceMin: 15,
+      now: new Date(base.getTime() + 10 * 60000),
+    });
+    expect(okRes?.level).toBe("OK");
+    expect(okRes?.overdueMin).toBe(0);
+
+    const l1Res = evaluateStageSla({
+      load: { status: "BATCHED", batchTime: base },
+      stageSlas: DEFAULT_STAGE_SLAS,
+      stageSlaL2GraceMin: 15,
+      now: new Date(base.getTime() + 20 * 60000),
+    });
+    expect(l1Res?.level).toBe("LEVEL_1");
+    expect(l1Res?.overdueMin).toBe(5);
+
+    const l2Res = evaluateStageSla({
+      load: { status: "BATCHED", batchTime: base },
+      stageSlas: DEFAULT_STAGE_SLAS,
+      stageSlaL2GraceMin: 15,
+      now: new Date(base.getTime() + 30 * 60000),
+    });
+    expect(l2Res?.level).toBe("LEVEL_2");
+    expect(l2Res?.overdueMin).toBe(15);
+
+    // Default `now` parameter branch
+    const nowRes = evaluateStageSla({
+      load: { status: "BATCHED", batchTime: new Date(Date.now() - 5 * 60000) },
+      stageSlas: DEFAULT_STAGE_SLAS,
+      stageSlaL2GraceMin: 15,
+    });
+    expect(nowRes?.level).toBe("OK");
+
+    // New multilingual notification templates render cleanly
+    const l1Te = renderNotificationText("STAGE_SLA_ESCALATION_L1", "TE", {
+      loadNo: "L1",
+      truck: "TS09",
+      site: "S1",
+      stageLabel: "Batched → Leave Plant",
+      elapsedMin: 20,
+      slaMin: 15,
+    });
+    expect(l1Te.title).toContain("L1");
+    const l2Hi = renderNotificationText("STAGE_SLA_ESCALATION_L2", "HI", {
+      loadNo: "L1",
+      truck: "TS09",
+      site: "S1",
+      stageLabel: "Batched → Leave Plant",
+      elapsedMin: 35,
+      slaMin: 15,
+      overdueMin: 20,
+    });
+    expect(l2Hi.title).toContain("MD");
   });
 });

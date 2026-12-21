@@ -148,6 +148,19 @@ export async function POST(req: NextRequest) {
           age: load.batchTime ? Math.floor((now.getTime() - load.batchTime.getTime()) / 60000) : 0,
         },
       });
+    } else if (transition === "BACK_AT_PLANT") {
+      await dispatchEventNotifications({
+        companyId: user.companyId,
+        plantId: load.order.plantId,
+        eventType: "BACK_AT_PLANT",
+        orderId: load.orderId,
+        loadId: load.id,
+        vars: {
+          truck: load.truckVehicle?.registration ?? "TM",
+          loadNo: load.loadNo,
+          plant: load.order.plant.name,
+        },
+      });
     }
   }
 

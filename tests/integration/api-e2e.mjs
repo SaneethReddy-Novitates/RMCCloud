@@ -557,6 +557,109 @@ async function run() {
       headers: { Authorization: `Bearer ${CRON_SECRET}` },
     });
     assert.equal(cronAuth.status, 200);
+  });
+
+  await test("13. Automatic Driver Stage Notifications & 2-Level Stage SLA Escalations (L1 Plant/Field, L2 MD)", async () => {
+    const reset = await disp.req("/api/demo/simulate", {
+      method: "POST",
+      body: JSON.stringify({ action: "RESET_DEMO" }),
+    });
+    assert.equal(reset.status, 200);
+    await reauthAll();
+
+    // Also authenticate MD & Plant Manager
+    const md = new Client();
+    const mdUser = demoUsers.find((u) => u.roles.includes("MD") && u.companyName.includes("Deccan"));
+    assert.ok(mdUser, "Seeded MD user must exist");
+    const mdSw = await md.req("/api/demo/switch-user", {
+      method: "POST",
+      body: JSON.stringify({ userId: mdUser.id }),
+    });
+    assert.equal(mdSw.status, 200);
+
+    // Invalid Stage SLA rejected (400)
+    const badSla = await pm.req("/api/settings", {
+      method: "PATCH",
+      body: JSON.stringify({
+        level: "COMPANY",
+        settings: { stageSlas: { IN_TRANSIT: 0 }, stageSlaL2GraceMin: 15 },
+      }),
+    });
+    assert.equal(badSla.status, 400);
+
+    // Configure Stage SLAs cleanly: IN_TRANSIT = 45m, AT_SITE = 20m, L2 grace = 15m
+    const okSla = await pm.req("/api/settings", {
+      method: "PATCH",
+      body: JSON.stringify({
+        level: "COMPANY",
+        settings: {
+          stageSlas: {
+            BATCHED: 15,
+            IN_TRANSIT: 45,
+            AT_SITE: 20,
+            POURING: 45,
+            POURED: 15,
+            DELIVERED: 45,
+          },
+          stageSlaL2GraceMin: 15,
+        },
+      }),
+    });
+    assert.equal(okSla.status, 200);
+
+    // Get Driver's IN_TRANSIT load and fast-forward by 30m (seeded ~25m ago -> ~55m elapsed -> LEVEL_1, < 60m LEVEL_2)
+    const board1 = (await disp.req("/api/dispatch/board")).data.data;
+    const load1 = board1.activeLoads[0];
+    assert.ok(load1, "Expected seeded active IN_TRANSIT load");
+
+    const ff1 = await disp.req("/api/demo/simulate", {
+      method: "POST",
+      body: JSON.stringify({ action: "FAST_FORWARD_AGE", loadId: load1.id, minutes: 25 }),
+    });
+    assert.equal(ff1.status, 200);
+
+    // Verify Level 1 Escalation sent to Plant Manager & Field Officer, NOT MD yet
+    const pmNotifs1 = (await pm.req("/api/notifications")).data.data.notifications;
+    const foNotifs1 = (await fieldOfficer.req("/api/notifications")).data.data.notifications;
+    const mdNotifs1 = (await md.req("/api/notifications")).data.data.notifications;
+    assert.ok(pmNotifs1.some((n) => n.eventType === "STAGE_SLA_ESCALATION_L1" && n.loadId === load1.id));
+    assert.ok(foNotifs1.some((n) => n.eventType === "STAGE_SLA_ESCALATION_L1" && n.loadId === load1.id));
+    assert.ok(!mdNotifs1.some((n) => n.eventType === "STAGE_SLA_ESCALATION_L2" && n.loadId === load1.id));
+
+    // Fast-forward another 20m -> past 60m (45m SLA + 15m L2 grace) -> LEVEL_2 escalates to MD
+    const ff2 = await disp.req("/api/demo/simulate", {
+      method: "POST",
+      body: JSON.stringify({ action: "FAST_FORWARD_AGE", loadId: load1.id, minutes: 20 }),
+    });
+    assert.equal(ff2.status, 200);
+
+    const mdNotifs2 = (await md.req("/api/notifications")).data.data.notifications;
+    assert.ok(mdNotifs2.some((n) => n.eventType === "STAGE_SLA_ESCALATION_L2" && n.loadId === load1.id));
+
+    // Dispatch board exposes sla.level === "LEVEL_2"
+    const board2 = (await disp.req("/api/dispatch/board")).data.data;
+    const updatedL1 = board2.activeLoads.find((l) => l.id === load1.id);
+    assert.equal(updatedL1.sla.level, "LEVEL_2");
+
+    // Driver updates stages: REACHED_SITE & POUR_STARTED -> automatically notifies Dispatcher, Field Officer, Plant Manager (not Driver)
+    const rSite = await driver.req(`/api/loads/${load1.id}/stage`, {
+      method: "POST",
+      body: JSON.stringify({ stage: "REACHED_SITE" }),
+    });
+    assert.equal(rSite.status, 200);
+
+    const pStart = await driver.req(`/api/loads/${load1.id}/stage`, {
+      method: "POST",
+      body: JSON.stringify({ stage: "POUR_STARTED" }),
+    });
+    assert.equal(pStart.status, 200);
+
+    const dispNotifs = (await disp.req("/api/notifications")).data.data.notifications;
+    const drvNotifs = (await driver.req("/api/notifications")).data.data.notifications;
+    assert.ok(dispNotifs.some((n) => n.eventType === "REACHED_SITE" && n.loadId === load1.id));
+    assert.ok(dispNotifs.some((n) => n.eventType === "POUR_STAGE" && n.loadId === load1.id));
+    // Actor (Driver) should NOT receive their own POUR_STAGE update
+    assert.ok(!drvNotifs.some((n) => n.eventType === "POUR_STAGE" && n.loadId === load1.id));
 
     // Final clean demo reset
     const finalReset = await disp.req("/api/demo/simulate", {

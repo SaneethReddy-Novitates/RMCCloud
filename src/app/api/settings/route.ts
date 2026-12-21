@@ -5,6 +5,7 @@ import {
   normalizeAndValidateShelfLife,
   parseCompanySettings,
 } from "@/lib/domain/settings";
+import { normalizeAndValidateStageSlas } from "@/lib/domain/sla";
 import { writeAudit } from "@/lib/auth/session";
 import { canAccessPlant, getPlantScopeFilter } from "@/lib/auth/rbac";
 
@@ -88,6 +89,14 @@ export async function PATCH(req: NextRequest) {
     next.shelfLifeMin = check.shelfLifeMin;
     next.amberThresholdMin = check.amberMin;
     next.redThresholdMin = check.redMin;
+
+    const slaCheck = normalizeAndValidateStageSlas({
+      stageSlas: next.stageSlas,
+      stageSlaL2GraceMin: next.stageSlaL2GraceMin,
+    });
+    if (!slaCheck.ok) return jsonError(slaCheck.error, 400);
+    next.stageSlas = slaCheck.stageSlas;
+    next.stageSlaL2GraceMin = slaCheck.stageSlaL2GraceMin;
 
     const updated = await prisma.company.update({
       where: { id: user.companyId },

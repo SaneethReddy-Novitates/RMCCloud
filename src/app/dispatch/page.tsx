@@ -357,6 +357,19 @@ export default function DispatchBoardPage() {
                       {l.liveEtaMin != null ? `ETA ${l.liveEtaMin} min` : l.loadNo}
                     </span>
                   </div>
+                  {l.sla && l.sla.level !== "OK" && (
+                    <div
+                      className={`mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                        l.sla.level === "LEVEL_2"
+                          ? "bg-red-100 text-red-800 border border-red-200"
+                          : "bg-amber-100 text-amber-800 border border-amber-200"
+                      }`}
+                    >
+                      {l.sla.level === "LEVEL_2"
+                        ? `SLA L2 · MD Escalated (+${l.sla.overdueMin}m)`
+                        : `SLA L1 · Plant & Field (+${l.sla.overdueMin}m)`}
+                    </div>
+                  )}
                 </Link>
               ))}
             </div>

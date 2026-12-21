@@ -194,6 +194,40 @@ export async function POST(
         age: age.ageMin,
       },
     });
+  } else if (stage === "POUR_STARTED" || stage === "POUR_ENDED") {
+    await dispatchEventNotifications({
+      companyId: user.companyId,
+      plantId: load.order.plantId,
+      eventType: "POUR_STAGE",
+      actorUserId: user.id,
+      orderId: load.orderId,
+      loadId: load.id,
+      driverId: load.driverId,
+      fieldOfficerId: load.order.fieldOfficerId,
+      fallbackRoles: ["FIELD_OFFICER", "DISPATCHER", "PLANT_MANAGER", "BATCHING_OPERATOR"],
+      vars: {
+        truck: load.truckVehicle?.registration ?? "TM",
+        loadNo: load.loadNo,
+        site: load.order.site.name,
+        stageLabel: stage === "POUR_STARTED" ? "Pour Started" : "Pour Ended",
+        age: age.ageMin,
+      },
+    });
+  } else if (stage === "BACK_AT_PLANT") {
+    await dispatchEventNotifications({
+      companyId: user.companyId,
+      plantId: load.order.plantId,
+      eventType: "BACK_AT_PLANT",
+      actorUserId: user.id,
+      orderId: load.orderId,
+      loadId: load.id,
+      fallbackRoles: ["DISPATCHER", "BATCHING_OPERATOR", "PLANT_MANAGER"],
+      vars: {
+        truck: load.truckVehicle?.registration ?? "TM",
+        loadNo: load.loadNo,
+        plant: load.order.plant.name,
+      },
+    });
   }
 
   return jsonOk({ load: updated, clockSkewFlag });

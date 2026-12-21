@@ -13,6 +13,7 @@ export default defineConfig({
         "src/lib/domain/planning.ts",
         "src/lib/domain/settings.ts",
         "src/lib/domain/shelf-life.ts",
+        "src/lib/domain/sla.ts",
         "src/lib/domain/stock.ts",
         "src/lib/auth/rbac.ts",
         "src/lib/i18n/messages.ts",

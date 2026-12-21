@@ -30,6 +30,7 @@ export async function dispatchEventNotifications(params: {
   vars: Record<string, string | number>;
   dedupePrefix?: string;
   overrideRoles?: Role[];
+  fallbackRoles?: Role[];
   overrideChannels?: NotificationChannel[];
 }) {
   const company = await prisma.company.findUnique({ where: { id: params.companyId } });
@@ -48,7 +49,7 @@ export async function dispatchEventNotifications(params: {
   }
   if (rule && !rule.isActive && !params.overrideRoles) return;
 
-  const targetRoles = params.overrideRoles ?? rule?.recipientRoles ?? [];
+  const targetRoles = params.overrideRoles ?? rule?.recipientRoles ?? params.fallbackRoles ?? [];
   const channels = params.overrideChannels ?? rule?.channels ?? ["IN_APP"];
   const includeSiteContacts = rule?.includeSiteContacts ?? false;
 

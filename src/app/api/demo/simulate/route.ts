@@ -26,10 +26,17 @@ export async function POST(req: NextRequest) {
     const load = await prisma.load.findFirst({ where: { id: loadId, companyId: user.companyId } });
     if (!load || !load.batchTime) return jsonError("Batched load not found", 404);
 
-    const newBatchTime = new Date(load.batchTime.getTime() - minutes * 60000);
+    const shift = (d: Date | null) => (d ? new Date(d.getTime() - minutes * 60000) : null);
     await prisma.load.update({
       where: { id: load.id },
-      data: { batchTime: newBatchTime },
+      data: {
+        batchTime: shift(load.batchTime),
+        leftPlantAt: shift(load.leftPlantAt),
+        reachedSiteAt: shift(load.reachedSiteAt),
+        pourStartedAt: shift(load.pourStartedAt),
+        pourEndedAt: shift(load.pourEndedAt),
+        deliveredAt: shift(load.deliveredAt),
+      },
     });
     await reconcileCompanyState(user.companyId, true);
     return jsonOk({ shiftedByMin: minutes });

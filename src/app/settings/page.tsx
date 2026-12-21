@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { SLA_STAGE_KEYS, STAGE_SLA_LABELS } from "@/lib/domain/sla";
 
 export default function SettingsPage() {
   const [data, setData] = useState<any>(null);
   const [settings, setSettings] = useState<any>(null);
   const [msg, setMsg] = useState<string | null>(null);
-  const [tab, setTab] = useState<"company" | "rules" | "log" | "audit">("company");
+  const [tab, setTab] = useState<"company" | "sla" | "rules" | "log" | "audit">("company");
 
   const loadData = useCallback(async () => {
     const res = await fetch("/api/settings");
@@ -52,7 +53,7 @@ export default function SettingsPage() {
         )}
 
         <div className="flex gap-2 flex-wrap">
-          {(["company", "rules", "log", "audit"] as const).map((t) => (
+          {(["company", "sla", "rules", "log", "audit"] as const).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -60,7 +61,15 @@ export default function SettingsPage() {
                 tab === t ? "bg-indigo-600 text-white" : "bg-white border border-slate-200 text-slate-700"
               }`}
             >
-              {t === "company" ? "Thresholds & Defaults" : t === "rules" ? "Notification Rules" : t === "log" ? "Delivery Log" : "Audit Trail"}
+              {t === "company"
+                ? "Thresholds & Defaults"
+                : t === "sla"
+                ? "Stage SLAs & Escalations"
+                : t === "rules"
+                ? "Notification Rules"
+                : t === "log"
+                ? "Delivery Log"
+                : "Audit Trail"}
             </button>
           ))}
         </div>
@@ -95,6 +104,79 @@ export default function SettingsPage() {
             </div>
             <button type="submit" className="px-5 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold">
               Save Company Defaults
+            </button>
+          </form>
+        )}
+
+        {tab === "sla" && settings && (
+          <form onSubmit={saveCompanySettings} className="bg-white rounded-xl border border-slate-200 p-5 space-y-5">
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900">Per-Stage SLA Targets &amp; 2-Level Escalation</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Automatic notifications fire when a truck stays in a stage longer than its SLA target.
+              </p>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">
+                <div className="font-extrabold uppercase tracking-wide">Level 1 Escalation (At SLA Breach)</div>
+                <div className="mt-1">
+                  Automatically notifies <b>Plant Officer (Plant Manager)</b> &amp; <b>Field Officer</b> via Push, SMS &amp; In-App.
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-900">
+                <div className="font-extrabold uppercase tracking-wide">
+                  Level 2 Escalation (+{settings.stageSlaL2GraceMin ?? 15} min After SLA)
+                </div>
+                <div className="mt-1">
+                  Automatically escalates to <b>MD (Managing Director)</b> via Push, SMS &amp; In-App if still unresolved.
+                </div>
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 text-sm">
+              {SLA_STAGE_KEYS.map((stageKey) => (
+                <div key={stageKey}>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    {STAGE_SLA_LABELS[stageKey]} (min)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={480}
+                    value={settings.stageSlas?.[stageKey] ?? 15}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        stageSlas: {
+                          ...(settings.stageSlas ?? {}),
+                          [stageKey]: Number(e.target.value),
+                        },
+                      })
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                  />
+                </div>
+              ))}
+              <div>
+                <label className="block text-xs font-semibold text-red-700 mb-1">
+                  Level 2 (MD) Escalation Delay after SLA (min)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={240}
+                  value={settings.stageSlaL2GraceMin ?? 15}
+                  onChange={(e) =>
+                    setSettings({ ...settings, stageSlaL2GraceMin: Number(e.target.value) })
+                  }
+                  className="w-full rounded-lg border border-red-300 px-3 py-2"
+                />
+              </div>
+            </div>
+
+            <button type="submit" className="px-5 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold">
+              Save Stage SLAs &amp; Escalation Policy
             </button>
           </form>
         )}

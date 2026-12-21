@@ -1,3 +1,10 @@
+import {
+  DEFAULT_STAGE_SLAS,
+  DEFAULT_STAGE_SLA_L2_GRACE_MIN,
+  SLA_STAGE_KEYS,
+  type StageSlaConfig,
+} from "./sla";
+
 export interface CompanySettings {
   shelfLifeMin: number;
   amberThresholdMin: number;
@@ -15,6 +22,8 @@ export interface CompanySettings {
   smsFallbackDelaySec: number;
   tripCostInr: number;
   stockCountVarianceAlertPct: number;
+  stageSlas: StageSlaConfig;
+  stageSlaL2GraceMin: number;
 }
 
 export interface PlantSettingOverrides {
@@ -58,6 +67,8 @@ export const DEFAULT_COMPANY_SETTINGS: CompanySettings = {
   smsFallbackDelaySec: 60,
   tripCostInr: 1500,
   stockCountVarianceAlertPct: 3,
+  stageSlas: { ...DEFAULT_STAGE_SLAS },
+  stageSlaL2GraceMin: DEFAULT_STAGE_SLA_L2_GRACE_MIN,
 };
 
 export const SHELF_LIFE_VALIDATION_ERROR =
@@ -65,11 +76,22 @@ export const SHELF_LIFE_VALIDATION_ERROR =
 
 export function parseCompanySettings(raw: unknown): CompanySettings {
   const obj = (raw && typeof raw === "object" ? raw : {}) as Partial<CompanySettings>;
+  const rawSlas = (obj.stageSlas && typeof obj.stageSlas === "object"
+    ? obj.stageSlas
+    : {}) as Partial<StageSlaConfig>;
+  const stageSlas: StageSlaConfig = { ...DEFAULT_STAGE_SLAS };
+  for (const key of SLA_STAGE_KEYS) {
+    const v = rawSlas[key];
+    if (typeof v === "number" && Number.isFinite(v) && v > 0) {
+      stageSlas[key] = v;
+    }
+  }
   return {
     ...DEFAULT_COMPANY_SETTINGS,
     ...Object.fromEntries(
-      Object.entries(obj).filter(([, v]) => v !== undefined && v !== null)
+      Object.entries(obj).filter(([k, v]) => k !== "stageSlas" && v !== undefined && v !== null)
     ),
+    stageSlas,
   };
 }
 

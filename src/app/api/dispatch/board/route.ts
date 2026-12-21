@@ -4,6 +4,8 @@ import { jsonError, jsonOk, requireSession } from "@/lib/api";
 import { canAccessPlant, getPlantScopeFilter } from "@/lib/auth/rbac";
 import { reconcileCompanyState } from "@/lib/domain/reconciler";
 import { ACTIVE_CLOCK_LOAD_STATUSES, computeConcreteAge } from "@/lib/domain/lifecycles";
+import { parseCompanySettings } from "@/lib/domain/settings";
+import { evaluateStageSla } from "@/lib/domain/sla";
 
 export async function GET(req: NextRequest) {
   const auth = await requireSession("VIEW_DISPATCH_BOARD");
@@ -25,7 +27,8 @@ export async function GET(req: NextRequest) {
     ? { plantId: plantFilter }
     : {};
 
-  const [plants, orders, activeLoads, unreadNotifications] = await Promise.all([
+  const [company, plants, orders, activeLoads, unreadNotifications] = await Promise.all([
+    prisma.company.findUnique({ where: { id: user.companyId } }),
     prisma.plant.findMany({
       where: {
         companyId: user.companyId,
@@ -83,6 +86,7 @@ export async function GET(req: NextRequest) {
   ]);
 
   const now = new Date();
+  const companySettings = parseCompanySettings(company?.settings);
   const enrichedActive = activeLoads.map((l) => {
     const age = computeConcreteAge({
       batchTime: l.batchTime,
@@ -92,7 +96,13 @@ export async function GET(req: NextRequest) {
       ageFrozenAt: l.ageFrozenAt,
       now,
     });
-    return { ...l, ageMin: age.ageMin, remainingMin: age.remainingMin, ageState: age.ageState };
+    const sla = evaluateStageSla({
+      load: l,
+      stageSlas: companySettings.stageSlas,
+      stageSlaL2GraceMin: companySettings.stageSlaL2GraceMin,
+      now,
+    });
+    return { ...l, ageMin: age.ageMin, remainingMin: age.remainingMin, ageState: age.ageState, sla };
   });
 
   const counts = {
@@ -102,6 +112,8 @@ export async function GET(req: NextRequest) {
     EXPIRED: enrichedActive.filter((l) => l.ageState === "EXPIRED").length,
     AT_RISK: enrichedActive.filter((l) => l.isAtRisk).length,
     ON_HOLD: orders.filter((o) => o.status === "ON_HOLD").length,
+    SLA_L1: enrichedActive.filter((l) => l.sla?.level === "LEVEL_1").length,
+    SLA_L2: enrichedActive.filter((l) => l.sla?.level === "LEVEL_2").length,
   };
 
   return jsonOk({
