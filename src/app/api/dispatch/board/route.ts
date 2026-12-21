@@ -5,7 +5,7 @@ import { canAccessPlant, getPlantScopeFilter } from "@/lib/auth/rbac";
 import { reconcileCompanyState } from "@/lib/domain/reconciler";
 import { ACTIVE_CLOCK_LOAD_STATUSES, computeConcreteAge } from "@/lib/domain/lifecycles";
 import { parseCompanySettings } from "@/lib/domain/settings";
-import { evaluateStageSla } from "@/lib/domain/sla";
+import { evaluateStageSla, SLA_STAGE_KEYS } from "@/lib/domain/sla";
 
 export async function GET(req: NextRequest) {
   const auth = await requireSession("VIEW_DISPATCH_BOARD");
@@ -63,7 +63,7 @@ export async function GET(req: NextRequest) {
     prisma.load.findMany({
       where: {
         companyId: user.companyId,
-        status: { in: ACTIVE_CLOCK_LOAD_STATUSES },
+        status: { in: SLA_STAGE_KEYS },
         order: plantWhere,
       },
       include: {
@@ -105,12 +105,13 @@ export async function GET(req: NextRequest) {
     return { ...l, ageMin: age.ageMin, remainingMin: age.remainingMin, ageState: age.ageState, sla };
   });
 
+  const clockActive = enrichedActive.filter((l) => ACTIVE_CLOCK_LOAD_STATUSES.includes(l.status));
   const counts = {
-    GREEN: enrichedActive.filter((l) => l.ageState === "GREEN").length,
-    AMBER: enrichedActive.filter((l) => l.ageState === "AMBER").length,
-    RED: enrichedActive.filter((l) => l.ageState === "RED").length,
-    EXPIRED: enrichedActive.filter((l) => l.ageState === "EXPIRED").length,
-    AT_RISK: enrichedActive.filter((l) => l.isAtRisk).length,
+    GREEN: clockActive.filter((l) => l.ageState === "GREEN").length,
+    AMBER: clockActive.filter((l) => l.ageState === "AMBER").length,
+    RED: clockActive.filter((l) => l.ageState === "RED").length,
+    EXPIRED: clockActive.filter((l) => l.ageState === "EXPIRED").length,
+    AT_RISK: clockActive.filter((l) => l.isAtRisk).length,
     ON_HOLD: orders.filter((o) => o.status === "ON_HOLD").length,
     SLA_L1: enrichedActive.filter((l) => l.sla?.level === "LEVEL_1").length,
     SLA_L2: enrichedActive.filter((l) => l.sla?.level === "LEVEL_2").length,
