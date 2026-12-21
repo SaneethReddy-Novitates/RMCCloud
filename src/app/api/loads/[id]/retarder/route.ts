@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { jsonError, jsonOk, requireSession } from "@/lib/api";
 import { canAccessPlant } from "@/lib/auth/rbac";
 import { parseCompanySettings } from "@/lib/domain/settings";
+import { ACTIVE_CLOCK_LOAD_STATUSES } from "@/lib/domain/lifecycles";
 import { applyRetarderExtension } from "@/lib/domain/shelf-life";
 import { reconcileCompanyState } from "@/lib/domain/reconciler";
 import { writeAudit } from "@/lib/auth/session";
@@ -23,6 +24,9 @@ export async function POST(
   });
   if (!load || !load.batchTime) return jsonError("Batched load not found", 404);
   if (!canAccessPlant(user, load.order.plantId)) return jsonError("Forbidden", 403);
+  if (!ACTIVE_CLOCK_LOAD_STATUSES.includes(load.status)) {
+    return jsonError(`Cannot approve retarder extension for load in status ${load.status}.`, 409);
+  }
 
   const company = await prisma.company.findUnique({ where: { id: user.companyId } });
   const settings = parseCompanySettings(company?.settings);

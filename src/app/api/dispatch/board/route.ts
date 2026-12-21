@@ -121,7 +121,7 @@ export async function GET(req: NextRequest) {
     serverTime: now.toISOString(),
     plants,
     counts,
-    atRiskLoads: enrichedActive.filter((l) => l.isAtRisk || l.ageState === "EXPIRED"),
+    atRiskLoads: clockActive.filter((l) => l.isAtRisk || l.ageState === "EXPIRED"),
     activeLoads: enrichedActive,
     orders,
     unreadNotifications,
