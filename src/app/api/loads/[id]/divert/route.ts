@@ -144,6 +144,7 @@ export async function POST(
     });
 
     // Move load to target order keeping original batchTime, truck, driver (FR-SLF-06)
+    // Reset leg timestamps so IN_TRANSIT / AT_SITE stage SLAs time the new leg cleanly
     const movedLoad = await tx.load.update({
       where: { id: load.id },
       data: {
@@ -151,6 +152,8 @@ export async function POST(
         sequenceNo: targetMaxSeq + 1,
         divertedFromOrderId: load.orderId,
         status: "IN_TRANSIT",
+        leftPlantAt: now,
+        reachedSiteAt: null,
         liveEtaMin: etaMin,
         isAtRisk: false,
       },
